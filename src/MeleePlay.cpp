@@ -73,8 +73,17 @@ void VulkanRenderer::updateMelee(float seconds) {
   in.attack = playerControls.fire;
   in.block = playerControls.block;
   in.dodge = playerControls.dodge;
-  // With something held (or a power going off) the button throws it.
-  in.busy = powerController.holding() || powerController.state() != PowerState::Idle;
+  in.move = playerControls.forward || playerControls.back || playerControls.left ||
+            playerControls.right;
+  // Aiming the powers the button grabs and throws instead; nothing while a
+  // power goes off, nor in the air or a dodge (a blow's clip moves the whole
+  // body and would fight the jump's or the roll's).
+  in.busy = playerControls.aim || powerController.holding() ||
+            powerController.state() != PowerState::Idle;
+  if (c.body >= 0 && roster) {
+    const CharacterMovement &body = roster->body(c.body);
+    in.busy = in.busy || !body.grounded() || body.dodging();
+  }
   const MeleeEvents e = c.melee.update(in, dt, meleeTuning);
   if (e.started >= 0) {
     c.struck.clear();
@@ -101,12 +110,16 @@ void VulkanRenderer::updateMelee(float seconds) {
         me.knock(glm::normalize(to) * std::min(kFastestStep, (nearest - kStrikeDistance) / kStepFade));
     }
   }
-  // A blow turns him to where the camera looks and plants his feet until
-  // it has struck; its recovery lets him move again.
+  // A blow turns him to where the camera looks and plants his feet for all
+  // of it: its clip moves the whole body, so walking under it slides. A
+  // move key cuts the later part of its recovery short instead.
   const bool attacking = c.melee.state() == MeleeState::Attacking;
-  const MeleeAttack &blow = c.melee.blow(c.melee.attack(), meleeTuning);
   playerController->setThrowing(attacking);
-  playerController->setRooted(attacking && c.melee.attackTime() < blow.windup + blow.active);
+  playerController->setRooted(attacking);
+  if (e.parried)
+    spdlog::info("[melee] parry");
+  if (e.cancelled)
+    spdlog::info("[melee] blow cut short");
 }
 
 void VulkanRenderer::strikeWith(int index, const glm::mat4 &placement,

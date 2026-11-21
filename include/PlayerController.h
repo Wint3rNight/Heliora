@@ -74,7 +74,9 @@ public:
   void setArmed(bool armed);
   // Throwing a grenade: he turns to face the camera, as aiming does.
   void setThrowing(bool on) { throwing = on; }
-  // Rooted (a blow being thrown): no walking or jumping; a dodge still goes.
+  // Rooted (a blow being thrown): no walking, jumping or dodging; what was
+  // pressed meanwhile is dropped. The melee lets a dodge cut a recovery
+  // short by unrooting first.
   void setRooted(bool on) { rooted = on; }
   // Facing the camera for hip fire, without the right mouse.
   bool hipFiring() const { return armed && hipFire > 0.0f && !held.aim; }

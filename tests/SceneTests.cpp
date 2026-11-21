@@ -461,8 +461,9 @@ TEST(bad_sun_and_fog_values_are_errors) {
   CHECK(errorOf("[fog]\nmax = 1.5\n").find("max") != std::string::npos);
   CHECK(errorOf("[sun]\nheight = 3\n").find("unknown sun key") !=
         std::string::npos);
-  CHECK(errorOf("[fog]\ncolor = 1\n").find("unknown fog key") !=
+  CHECK(errorOf("[fog]\ntint = 1\n").find("unknown fog key") !=
         std::string::npos);
+  CHECK(errorOf("[fog]\ncolor = 1 -1 1\n").find("color") != std::string::npos);
 }
 
 // A bad value is only known once the section ends, so the error points at
@@ -1058,4 +1059,147 @@ TEST(the_shooters_kit_section_is_gone) {
   // [kit] went with the guns (tag shooter-final): a scene that still has
   // one says so instead of loading half of it.
   CHECK(!errorOf("[kit]\npistol = true\n").empty());
+}
+
+TEST(a_scene_is_found_by_its_file_name_wherever_it_was_read_from) {
+  std::vector<SceneDescription> scenes(3);
+  scenes[0].filePath = "Resources/Scenes/00_sandbox.scene";
+  scenes[1].filePath = "../Resources/Scenes/02_yard.scene"; // run from build/
+  scenes[2].filePath = "Resources/Scenes/01_climb.scene";
+  CHECK(SceneIO::indexOfFile(scenes, "02_yard.scene") == 1);
+  CHECK(SceneIO::indexOfFile(scenes, "01_climb.scene") == 2);
+  CHECK(SceneIO::indexOfFile(scenes, "03_gone.scene") == -1);
+  CHECK(SceneIO::indexOfFile(scenes, "") == -1);
+}
+
+TEST(a_scene_can_have_generated_ground_and_a_forest_and_writes_them_back) {
+  const SceneDescription s = parseText(R"(
+# The ground.
+[terrain]
+size = 512
+samples = 257
+seed = 11
+hills = 6 160
+bowl = 160 220 55
+pad = 0 0 45 35 0 25
+road = 6 : 0 -35, 10 -80, -20 -160
+play_radius = 150
+
+[forest]
+seed = 5
+spacing = 4.5
+reach = 480
+thin_from = 250
+clearing = 12
+height = 14 24
+)");
+  CHECK(s.terrain.has_value() && s.forest.has_value());
+  const TerrainDesc &t = s.terrain->desc;
+  CHECK(t.size == 512.0f && t.samples == 257 && t.seed == 11u);
+  CHECK(t.hills == 6.0f && t.hillWidth == 160.0f);
+  CHECK(t.bowlRadius == 160.0f && t.ridgeWidth == 220.0f && t.ridgeHeight == 55.0f);
+  CHECK(t.pads.size() == 1 && t.pads[0].halfSize == glm::vec2(45.0f, 35.0f) && t.pads[0].blend == 25.0f);
+  CHECK(t.roads.size() == 1 && t.roads[0].width == 6.0f && t.roads[0].points.size() == 3);
+  CHECK(t.roads[0].points[2] == glm::vec2(-20.0f, -160.0f));
+  CHECK(s.terrain->playRadius == 150.0f);
+  CHECK(s.terrain->info.comment.find("The ground.") != std::string::npos);
+  CHECK(s.forest->desc.seed == 5u && s.forest->desc.spacing == 4.5f &&
+        s.forest->desc.height == glm::vec2(14.0f, 24.0f));
+  CHECK(parseText(SceneIO::write(s)) == s);
+}
+
+TEST(a_bad_terrain_or_forest_key_names_its_line) {
+  CHECK(errorOf("[terrain]\npad = 0 0 45 35\n").find("line 2") != std::string::npos);
+  CHECK(errorOf("[terrain]\nroad = 6 : 0 0\n").find("line 2") != std::string::npos);
+  CHECK(errorOf("[terrain]\nsamples = 1\n").find("line 1") != std::string::npos);
+  CHECK(errorOf("[forest]\nspacing = 0\n").find("line 1") != std::string::npos);
+  CHECK(errorOf("[terrain]\n[terrain]\n").find("line 2") != std::string::npos);
+}
+
+TEST(a_scene_can_have_fences_with_gates_and_writes_them_back) {
+  const SceneDescription s = parseText(R"(
+[fence]
+points = -40 -30, 40 -30, 40 30, -40 30
+gate = 0 -30 8
+height = 2.5
+post_spacing = 3
+
+# An open one.
+[fence]
+points = 0 0, 10 0, 10 10
+closed = false
+)");
+  CHECK(s.fences.size() == 2);
+  CHECK(s.fences[0].desc.points.size() == 4 && s.fences[0].desc.closed);
+  CHECK(s.fences[0].desc.gates.size() == 1 && s.fences[0].desc.gates[0] == glm::vec3(0, -30, 8));
+  CHECK(!s.fences[1].desc.closed && s.fences[1].info.comment.find("An open one.") != std::string::npos);
+  CHECK(parseText(SceneIO::write(s)) == s);
+  CHECK(errorOf("[fence]\npoints = 0 0\n").find("line 1") != std::string::npos);
+  CHECK(errorOf("[fence]\npoints = 0 0, 1 1\ngate = 0 0\n").find("line 3") != std::string::npos);
+}
+
+TEST(a_scene_sets_its_fogs_colour_and_how_far_it_draws) {
+  const SceneDescription s =
+      parseText("draw_distance = 600\nsky_brightness = 0.06\n[fog]\ndensity = 0.01\ncolor = 0.05 0.06 0.09\n");
+  CHECK(s.skyBrightness == 0.06f);
+  CHECK(parseText("").skyBrightness == 1.0f);
+  CHECK(errorOf("sky_brightness = -1\n").find("line 1") != std::string::npos);
+  CHECK(s.fog.color == glm::vec3(0.05f, 0.06f, 0.09f));
+  CHECK(s.drawDistance == 600.0f);
+  CHECK(parseText(SceneIO::write(s)) == s);
+  CHECK(parseText("").drawDistance == 0.0f); // the setting's, unless the scene says
+  CHECK(errorOf("draw_distance = -5\n").find("line 1") != std::string::npos);
+}
+
+TEST(a_scene_can_scatter_foliage_and_writes_it_back) {
+  const SceneDescription s = parseText(R"(
+# Grass in the clearings.
+[foliage]
+path = Resources/Models/Megascans/grass_clumps_rbdoo
+spacing = 1.1
+reach = 150
+patchiness = 0.5
+scale = 0.9 1.4
+draw_distance = 45
+shadow_distance = 12
+lod_distances = 4 15
+
+[foliage]
+path = Resources/Models/Megascans/fern_rmasg
+)");
+  CHECK(s.foliage.size() == 2);
+  CHECK(s.foliage[0].path == "Resources/Models/Megascans/grass_clumps_rbdoo");
+  CHECK(s.foliage[0].desc.spacing == 1.1f && s.foliage[0].desc.reach == 150.0f);
+  CHECK(s.foliage[0].desc.scale == glm::vec2(0.9f, 1.4f));
+  CHECK(s.foliage[0].drawDistance == 45.0f && s.foliage[0].shadowDistance == 12.0f);
+  CHECK(s.foliage[0].lodDistances == glm::vec2(4.0f, 15.0f));
+  CHECK(s.foliage[0].info.comment.find("Grass in the clearings.") != std::string::npos);
+  CHECK(parseText(SceneIO::write(s)) == s);
+  CHECK(errorOf("[foliage]\nspacing = 1\n").find("line 1") != std::string::npos); // no path
+  CHECK(errorOf("[foliage]\npath = x\nspacing = 0.01\n").find("line 1") != std::string::npos);
+}
+
+TEST(a_shape_can_wear_a_texture_set_at_its_real_size) {
+  const SceneDescription s = parseText(R"(
+[model]
+shape = box
+size = 6 3 0.6
+texture = Resources/Textures/stone_wall_tfkeeivg
+texture_size = 2.5
+body = static
+)");
+  CHECK(s.models.size() == 1);
+  CHECK(s.models[0].texture == "Resources/Textures/stone_wall_tfkeeivg");
+  CHECK(s.models[0].textureSize == 2.5f);
+  CHECK(parseText(SceneIO::write(s)) == s);
+  CHECK(errorOf("[model]\npath = a.gltf\ntexture = x\n").find("texture") != std::string::npos);
+  CHECK(errorOf("[model]\nshape = box\ntexture = x\ntexture_size = -1\n").find("texture") != std::string::npos);
+}
+
+TEST(a_model_can_stand_on_the_generated_ground) {
+  const SceneDescription s = parseText("[model]\npath = rock.gltf\nposition = 4 -0.3 9\non_ground = true\n");
+  CHECK(s.models.size() == 1 && s.models[0].onGround);
+  CHECK(parseText(SceneIO::write(s)) == s);
+  CHECK(!parseText("[model]\npath = rock.gltf\n").models[0].onGround);
+  CHECK(errorOf("[model]\npath = rock.gltf\non_ground = maybe\n").find("line 3") != std::string::npos);
 }

@@ -61,6 +61,13 @@ PowerInput aiming(int target = -1, GrabKind kind = GrabKind::Lift) {
   return in;
 }
 
+// Aiming, and left mouse going down on the target: the grab.
+PowerInput grabbing(int target, GrabKind kind = GrabKind::Lift) {
+  PowerInput in = aiming(target, kind);
+  in.cast = true;
+  return in;
+}
+
 // Runs the controller with this input for `seconds`, gathering the events.
 PowerEvents runFor(PowerController &c, const PowerInput &in, float seconds) {
   const PowerTuning t;
@@ -303,27 +310,22 @@ TEST(every_power_state_has_a_name) {
   CHECK(std::string(powerStateName(PowerState::Straining)) == "Straining");
 }
 
-TEST(right_mouse_going_down_on_a_target_grabs_it_and_lifts_it_into_the_hold) {
-  PowerController c;
+TEST(right_mouse_only_aims_and_left_mouse_while_aiming_grabs_and_lifts_into_the_hold) {
   const PowerTuning t;
-  const PowerEvents e = c.update(aiming(7), kDt, t);
+  for (GrabKind kind : {GrabKind::Lift, GrabKind::Tear, GrabKind::Strain}) {
+    PowerController c;
+    // Resting on it, however long, grabs nothing.
+    const PowerEvents rest = runFor(c, aiming(7, kind), 2.0f);
+    CHECK(rest.grabbed < 0 && c.state() == PowerState::Idle && !c.holding());
+  }
+  PowerController c;
+  runFor(c, aiming(7), 0.5f);
+  const PowerEvents e = c.update(grabbing(7), kDt, t);
   CHECK(e.grabbed == 7);
   CHECK(c.state() == PowerState::Lifting && c.held() == 7 && c.holding());
-  runFor(c, aiming(-1), t.liftSeconds + kDt);
-  CHECK(c.state() == PowerState::Holding && c.held() == 7);
-}
-
-TEST(with_right_mouse_held_the_crosshair_resting_on_a_target_grabs_it) {
-  PowerController c;
-  const PowerTuning t;
-  runFor(c, aiming(-1), 0.5f); // aiming at nothing
-  CHECK(c.state() == PowerState::Idle);
-  PowerEvents e = runFor(c, aiming(3), t.pickDwell - 2.0f * kDt);
-  CHECK(e.grabbed < 0 && c.state() == PowerState::Idle);
-  runFor(c, aiming(4), t.pickDwell - 2.0f * kDt); // moved onto another: counting again
-  CHECK(c.state() == PowerState::Idle);
-  e = runFor(c, aiming(4), 3.0f * kDt);
-  CHECK(e.grabbed == 4 && c.state() == PowerState::Lifting);
+  // The click that grabbed doesn't throw it too.
+  const PowerEvents after = runFor(c, aiming(-1), t.liftSeconds + kDt);
+  CHECK(!after.thrown && c.state() == PowerState::Holding && c.held() == 7);
 }
 
 TEST(nothing_is_grabbed_or_blasted_without_aiming) {
@@ -338,7 +340,7 @@ TEST(nothing_is_grabbed_or_blasted_without_aiming) {
 TEST(a_piece_still_part_of_something_is_torn_out_then_lifted) {
   PowerController c;
   const PowerTuning t;
-  c.update(aiming(5, GrabKind::Tear), kDt, t);
+  c.update(grabbing(5, GrabKind::Tear), kDt, t);
   CHECK(c.state() == PowerState::Tearing && c.held() == 5);
   PowerInput torn = aiming(5);
   torn.torn = true;
@@ -349,7 +351,7 @@ TEST(a_piece_still_part_of_something_is_torn_out_then_lifted) {
 TEST(something_too_heavy_is_strained_against_and_nothing_more) {
   PowerController c;
   const PowerTuning t;
-  c.update(aiming(9, GrabKind::Strain), kDt, t);
+  c.update(grabbing(9, GrabKind::Strain), kDt, t);
   CHECK(c.state() == PowerState::Straining);
   const PowerEvents let = c.update(PowerInput{}, kDt, t);
   CHECK(let.dropped && c.state() == PowerState::Idle && !c.holding());
@@ -359,7 +361,7 @@ TEST(the_burst_while_holding_tearing_or_straining_lets_go_and_bursts) {
   const PowerTuning t;
   for (GrabKind kind : {GrabKind::Lift, GrabKind::Tear, GrabKind::Strain}) {
     PowerController c;
-    c.update(aiming(5, kind), kDt, t);
+    c.update(grabbing(5, kind), kDt, t);
     runFor(c, aiming(5, kind), 0.5f);
     PowerInput burst = aiming(5, kind);
     burst.burst = true;
@@ -380,7 +382,7 @@ TEST(left_mouse_with_nothing_lifted_does_nothing) {
   CHECK(!e.burst && idle.state() == PowerState::Idle);
   for (GrabKind kind : {GrabKind::Tear, GrabKind::Strain}) {
     PowerController c;
-    c.update(aiming(5, kind), kDt, t);
+    c.update(grabbing(5, kind), kDt, t);
     PowerInput click = aiming(5, kind);
     click.cast = true;
     e = c.update(click, kDt, t);
@@ -388,23 +390,10 @@ TEST(left_mouse_with_nothing_lifted_does_nothing) {
   }
 }
 
-TEST(resting_the_crosshair_on_a_structure_or_something_too_heavy_takes_a_press) {
-  PowerController c;
-  const PowerTuning t;
-  runFor(c, aiming(-1), 0.2f); // aiming at nothing first
-  PowerEvents e = runFor(c, aiming(5, GrabKind::Tear), 1.0f);
-  CHECK(e.grabbed < 0 && c.state() == PowerState::Idle);
-  e = runFor(c, aiming(9, GrabKind::Strain), 1.0f);
-  CHECK(e.grabbed < 0 && c.state() == PowerState::Idle);
-  c.update(PowerInput{}, kDt, t);
-  e = c.update(aiming(5, GrabKind::Tear), kDt, t); // a fresh press does
-  CHECK(e.grabbed == 5 && c.state() == PowerState::Tearing);
-}
-
 TEST(letting_go_of_right_mouse_drops_what_is_held) {
   PowerController c;
   const PowerTuning t;
-  c.update(aiming(1), kDt, t);
+  c.update(grabbing(1), kDt, t);
   runFor(c, aiming(1), 1.0f);
   const PowerEvents e = c.update(PowerInput{}, kDt, t);
   CHECK(e.dropped && c.state() == PowerState::Idle && c.held() < 0);
@@ -413,7 +402,7 @@ TEST(letting_go_of_right_mouse_drops_what_is_held) {
 TEST(left_mouse_throws_what_is_held_once_after_its_delay) {
   PowerController c;
   const PowerTuning t;
-  c.update(aiming(1), kDt, t);
+  c.update(grabbing(1), kDt, t);
   runFor(c, aiming(1), 1.0f);
   PowerInput cast = aiming(1);
   cast.cast = true;
@@ -430,7 +419,7 @@ TEST(left_mouse_throws_what_is_held_once_after_its_delay) {
 TEST(a_throw_goes_even_if_right_mouse_is_let_go_before_it_leaves) {
   PowerController c;
   const PowerTuning t;
-  c.update(aiming(1), kDt, t);
+  c.update(grabbing(1), kDt, t);
   runFor(c, aiming(1), 1.0f);
   PowerInput cast = aiming(1);
   cast.cast = true;
@@ -465,60 +454,12 @@ TEST(the_burst_goes_aiming_or_not_at_most_once_per_cooldown) {
 TEST(losing_the_held_thing_drops_it) {
   PowerController c;
   const PowerTuning t;
-  c.update(aiming(1), kDt, t);
+  c.update(grabbing(1), kDt, t);
   runFor(c, aiming(1), 1.0f);
   PowerInput lost = aiming(1);
   lost.lost = true;
   const PowerEvents e = c.update(lost, kDt, t);
   CHECK(e.dropped && c.state() == PowerState::Idle && !c.holding());
-}
-
-TEST(right_after_a_throw_resting_on_anything_grabs_nothing) {
-  PowerController c;
-  const PowerTuning t;
-  c.update(aiming(1), kDt, t);
-  runFor(c, aiming(1), 1.0f);
-  PowerInput cast = aiming(1);
-  cast.cast = true;
-  c.update(cast, kDt, t);
-  // It flies along the crosshair's line and lands where it points, and so
-  // does whatever it breaks into, under new ids.
-  PowerEvents e = runFor(c, aiming(1), 0.5f);
-  e = runFor(c, aiming(6), 0.8f);
-  CHECK(e.grabbed < 0 && c.state() == PowerState::Idle);
-  // Later, resting grabs again; a press always does.
-  e = runFor(c, aiming(2), t.regrabSeconds);
-  CHECK(e.grabbed == 2);
-  PowerController d;
-  d.update(aiming(1), kDt, t);
-  runFor(d, aiming(1), 1.0f);
-  d.update(cast, kDt, t);
-  runFor(d, aiming(-1), 1.0f);
-  d.update(PowerInput{}, kDt, t);
-  e = d.update(aiming(1), kDt, t);
-  CHECK(e.grabbed == 1);
-}
-
-TEST(right_after_a_burst_resting_on_flying_debris_grabs_nothing) {
-  PowerController c;
-  const PowerTuning t;
-  PowerInput cast = aiming(-1);
-  cast.burst = true;
-  c.update(cast, kDt, t);
-  runFor(c, aiming(-1), t.burstRecover + kDt);
-  CHECK(c.state() == PowerState::Idle);
-  // What it blasted flies past the crosshair.
-  PowerEvents e = runFor(c, aiming(3), 1.0f);
-  CHECK(e.grabbed < 0);
-  // Later it does again, and a press always does.
-  e = runFor(c, aiming(4), t.regrabSeconds);
-  CHECK(e.grabbed == 4);
-  PowerController d;
-  d.update(cast, kDt, t);
-  runFor(d, aiming(-1), t.burstRecover + kDt);
-  d.update(PowerInput{}, kDt, t);
-  e = d.update(aiming(3), kDt, t);
-  CHECK(e.grabbed == 3);
 }
 
 TEST(focus_starts_full_trickles_back_up_to_its_floor_and_gains_go_past_it) {
@@ -569,7 +510,7 @@ TEST(holding_drains_focus_and_running_out_drops_it) {
   PowerTuning t;
   t.focusRegen = 0.0f; // nothing coming back, to see the drain alone
   PowerController c;
-  PowerInput grab = aiming(4);
+  PowerInput grab = grabbing(4);
   grab.targetMass = 100.0f;
   const PowerEvents e = c.update(grab, kDt, t);
   CHECK(e.grabbed == 4);
@@ -591,7 +532,7 @@ TEST(heavier_things_cost_more_to_grab_and_none_is_grabbed_without_enough) {
   CHECK_NEAR(grabCost(0.0f, t), t.focusLift, 1e-4);
   PowerController c;
   c.focus().spend(c.focus().value() - (grabCost(500.0f, t) - 1.0f));
-  PowerInput grab = aiming(2);
+  PowerInput grab = grabbing(2);
   grab.targetMass = 500.0f;
   const PowerEvents e = c.update(grab, kDt, t);
   CHECK(e.grabbed < 0 && e.refused && !c.holding());

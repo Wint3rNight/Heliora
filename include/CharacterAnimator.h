@@ -109,6 +109,7 @@ struct AnimatorInput {
   int attack = -1;
   float attackTime = 0.0f;
   bool blocking = false;
+  float parry = -1.0f; // s since a parry began (its clip plays once), below 0 none
 };
 
 enum class AnimState { Locomotion, Crouch, Jump, Fall, Land, Dodge, Dead, Melee };
@@ -266,5 +267,8 @@ private:
   float reachWeight = 0.0f;
   glm::vec3 reachTarget{0.0f}; // held while the arm lets go
   int attackShown = -1;      // the blow the Melee state plays
-  float blockWeight = 0.0f;  // the block's share of the upper body
+  float blockWeight = 0.0f;  // the guard's share of the upper body
+  float blockTime = 0.0f;    // s since the guard went up
+  bool wasBlocking = false;
+  std::vector<float> torso;  // the spine up to the head, not the arms: a flinch's mask
 };

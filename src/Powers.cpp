@@ -188,8 +188,6 @@ void PowerController::enter(PowerState state) {
   state_ = state;
   stateTime_ = 0.0f;
   fired = false;
-  dwellTarget = -1;
-  dwell = 0.0f;
 }
 
 bool Focus::spend(float cost) {
@@ -223,7 +221,6 @@ PowerEvents PowerController::update(const PowerInput &in, float dt, const PowerT
   stateTime_ += dt;
   cooldown = std::max(0.0f, cooldown - dt);
   revealCool = std::max(0.0f, revealCool - dt);
-  sinceCast += dt;
   focus_.update(dt, t);
   // The reveal goes out alongside anything else.
   if (in.reveal) {
@@ -234,8 +231,6 @@ PowerEvents PowerController::update(const PowerInput &in, float dt, const PowerT
       e.refused = true;
     }
   }
-  const bool pressed = in.aim && !wasAiming;
-  wasAiming = in.aim;
   const auto drop = [&] {
     e.dropped = true;
     held_ = -1;
@@ -256,35 +251,21 @@ PowerEvents PowerController::update(const PowerInput &in, float dt, const PowerT
     e.refused = true;
   }
   switch (state_) {
-  case PowerState::Idle: {
-    if (!in.aim || in.target < 0) {
-      dwellTarget = -1;
-      dwell = 0.0f;
+  case PowerState::Idle:
+    // Right mouse only aims; left mouse while aiming takes hold of what the
+    // crosshair is on (lifts it, tears it out, or strains at it).
+    if (!in.aim || !in.cast || in.target < 0)
+      break;
+    if (!focus_.spend(grabCost(in.targetMass, t))) {
+      e.refused = true;
       break;
     }
-    if (in.target != dwellTarget) {
-      dwellTarget = in.target;
-      dwell = 0.0f;
-    }
-    dwell += dt;
-    // Resting on it grabs only something loose, and not while what the last
-    // throw or burst sent flying is still about; tearing into a structure or
-    // straining at something too heavy takes a press.
-    const bool rests = in.targetKind == GrabKind::Lift && sinceCast + kSlack >= t.regrabSeconds &&
-                       dwell + kSlack >= t.pickDwell;
-    if ((pressed || rests) && !focus_.spend(grabCost(in.targetMass, t))) {
-      e.refused = pressed; // resting on it, it just waits
-      break;
-    }
-    if (pressed || rests) {
-      held_ = in.target;
-      e.grabbed = in.target;
-      enter(in.targetKind == GrabKind::Lift   ? PowerState::Lifting
-            : in.targetKind == GrabKind::Tear ? PowerState::Tearing
-                                              : PowerState::Straining);
-    }
+    held_ = in.target;
+    e.grabbed = in.target;
+    enter(in.targetKind == GrabKind::Lift   ? PowerState::Lifting
+          : in.targetKind == GrabKind::Tear ? PowerState::Tearing
+                                            : PowerState::Straining);
     break;
-  }
   case PowerState::Lifting:
   case PowerState::Holding:
     if (!in.aim || in.lost)
@@ -315,7 +296,6 @@ PowerEvents PowerController::update(const PowerInput &in, float dt, const PowerT
     if (!fired && stateTime_ + kSlack >= t.throwDelay) {
       fired = true;
       e.thrown = true;
-      sinceCast = 0.0f;
       held_ = -1;
     }
     if (stateTime_ + kSlack >= t.throwRecover)
@@ -325,7 +305,6 @@ PowerEvents PowerController::update(const PowerInput &in, float dt, const PowerT
     if (!fired && stateTime_ + kSlack >= t.burstDelay) {
       fired = true;
       e.burst = true;
-      sinceCast = 0.0f;
     }
     if (stateTime_ + kSlack >= t.burstRecover)
       enter(PowerState::Idle);

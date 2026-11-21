@@ -1,5 +1,6 @@
 #version 450
 #extension GL_EXT_nonuniform_qualifier : require
+#extension GL_GOOGLE_include_directive : require
 
 layout(location = 0) in vec3 fragCol;
 layout(location = 1) in vec2 fragTex;
@@ -35,9 +36,20 @@ layout(set = 0, binding = 0) uniform SceneUniformBuffer {
     vec4 taaParams;
     vec4 viewportSize;
     vec4 visualToggles;
+    vec4 flashPosition;
+    vec4 flashColour;
+    vec4 fogColour;
+    // The scene's generated ground (terrain_layers.glsl): each layer's
+    // textures and size, m a repeat.
+    uvec4 terrainAlbedo;
+    uvec4 terrainNormal;
+    uvec4 terrainArm;
+    vec4 terrainScale;
 } scene;
 
 layout(set = 1, binding = 0) uniform sampler2D textures[];
+
+#include "terrain_layers.glsl"
 
 layout(location = 0) out vec4 gBuffer0;
 layout(location = 1) out vec4 gBuffer1;
@@ -86,19 +98,34 @@ void main() {
     float alphaCutoff = float(fragTexIdx1.z) / 255.0;
     if (alphaMasked && !alphaTestPass(albedoSample.a, alphaCutoff)) discard;
 
-    vec3 albedo = pow(albedoSample.rgb, vec3(2.2)) * fragCol;
-    float metallic = texture(textures[nonuniformEXT(fragTexIdx0.z)], fragTex).b;
-    float roughness = clamp(texture(textures[nonuniformEXT(fragTexIdx0.w)], fragTex).g, 0.04, 1.0);
+    // Generated ground (material flag bit 4): its four layers blended
+    // (terrain_layers.glsl), the vertex colour their amounts.
+    bool terrain = (fragTexIdx1.y & 16u) != 0u;
+    TerrainSample ground;
+    if (terrain)
+        ground = sampleTerrain(fragWorldPos, fragCol);
+    vec3 albedo = terrain ? pow(ground.albedo, vec3(2.2)) : pow(albedoSample.rgb, vec3(2.2)) * fragCol;
+    float metallic = terrain ? 0.0 : texture(textures[nonuniformEXT(fragTexIdx0.z)], fragTex).b;
+    float roughness = clamp(terrain ? ground.roughness
+                                    : texture(textures[nonuniformEXT(fragTexIdx0.w)], fragTex).g, 0.04, 1.0);
     float nonMetalFloor = scene.qualityToggles2.z * (1.0 - step(0.5, metallic));
     roughness = max(roughness, nonMetalFloor);
-    float ao = texture(textures[nonuniformEXT(fragTexIdx1.x)], fragTex).r;
+    float ao = terrain ? ground.ao : texture(textures[nonuniformEXT(fragTexIdx1.x)], fragTex).r;
 
     float normalStrength = clamp(scene.qualityToggles2.y, 0.0, 1.5);
-    vec3 normalTex = texture(textures[nonuniformEXT(fragTexIdx0.y)], fragTex).rgb * 2.0 - 1.0;
+    vec3 normalTex = terrain ? ground.normalTS
+                             : texture(textures[nonuniformEXT(fragTexIdx0.y)], fragTex).rgb * 2.0 - 1.0;
     vec3 normalSample = normalize(vec3(normalTex.xy * normalStrength,
                                        max(normalTex.z, 0.001)));
     vec3 worldNormal = normalize(fragTBN * normalSample);
     vec3 geomNormal  = normalize(fragTBN[2]);
+    // Seen from behind (a double-sided leaf or grass card): the side facing
+    // us is the other one, so are its normals. Single-sided meshes never
+    // show their backs.
+    if (!gl_FrontFacing) {
+        worldNormal = -worldNormal;
+        geomNormal = -geomNormal;
+    }
     // Level pieces: darker lines every world metre, so sizes and distances
     // read while there's no art.
     if ((fragTexIdx1.y & 8u) != 0u)

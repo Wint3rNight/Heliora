@@ -8,6 +8,10 @@
 #include <cstdint>
 #include <iosfwd>
 #include <optional>
+#include "Fence.h"
+#include "Scatter.h"
+#include "Terrain.h"
+
 #include <string>
 #include <string_view>
 #include <vector>
@@ -93,6 +97,14 @@ struct SceneModelEntry {
   // Cast together with the breakables it touches: its links to them are
   // glued (they pull) instead of resting, as for a balcony out of a wall.
   bool glued = false;
+  // A shape wearing a texture set (a folder of maps, Megascans' or Poly
+  // Haven's) instead of a flat colour, repeating every textureSize m (0:
+  // the size its scan was taken at, else 2 m). Its pieces wear it too.
+  std::string texture;
+  float textureSize = 0.0f;
+  // On a scene's generated ground: its height is from the ground under it
+  // (a rock on a slope, a wall in the forest) instead of from zero.
+  bool onGround = false;
   NodeTransform transform;
   NodeAnimation animation;
   // A copy of an object asset (a prefab, Resources/Objects/*.object): its
@@ -181,11 +193,14 @@ struct SceneSun {
   bool operator==(const SceneSun &) const = default;
 };
 
-// Height fog. Its colour is fixed in lit.frag and transparent.frag.
+// Height fog.
 struct SceneFog {
   float density = 0.0f;  // how fast fog builds up per metre; 0 is no fog
   float falloff = 0.25f; // how fast it thins as the camera climbs
   float max = 1.0f;      // the most fog a pixel can get, 0 to 1
+  // What it fades to: a hazy day's grey-blue unless the scene says (a
+  // night's fog is dark: the fog isn't lit, it's this colour).
+  glm::vec3 color{0.55f, 0.62f, 0.72f};
   SceneSectionInfo info; // only the comment is used
   bool operator==(const SceneFog &) const = default;
 };
@@ -217,14 +232,66 @@ struct SceneCharacterEntry {
   bool operator==(const SceneCharacterEntry &) const = default;
 };
 
+// Generated ground (step F5): the height field Terrain.h makes, drawn and
+// given to the physics in place of a ground plane, and how far from the
+// middle the player can go (0: anywhere on it).
+struct SceneTerrain {
+  TerrainDesc desc;
+  float playRadius = 0.0f;
+  SceneSectionInfo info; // only the comment is used
+  bool operator==(const SceneTerrain &) const = default;
+};
+
+// A forest of generated pines scattered over the ground (step F5); see
+// ForestDesc in Scatter.h.
+struct SceneForest {
+  ForestDesc desc;
+  SceneSectionInfo info; // only the comment is used
+  bool operator==(const SceneForest &) const = default;
+};
+
+// A fence along a line on the ground (step F5), generated: posts, see-through
+// panels and gates (Fence.h).
+struct SceneFence {
+  FenceDesc desc;
+  SceneSectionInfo info;
+  bool operator==(const SceneFence &) const = default;
+};
+
+// Plants scattered over generated ground (step F5): a Megascans plant
+// folder (every variant in it used), placed by FoliageDesc (Scatter.h), drawn
+// within drawDistance m of the camera and casting shadows within
+// shadowDistance (0: none).
+struct SceneFoliage {
+  std::string path;
+  FoliageDesc desc;
+  float drawDistance = 50.0f;
+  float shadowDistance = 20.0f;
+  // Full detail within the first, the middle LOD within the second, m.
+  glm::vec2 lodDistances{6.0f, 20.0f};
+  SceneSectionInfo info;
+  bool operator==(const SceneFoliage &) const = default;
+};
+
 struct SceneDescription {
   std::string name;           // display name (defaults to file stem)
   std::string filePath;       // where this description was parsed from
   std::string environmentHdr; // HDRI path; empty = keep the current sky/IBL
   glm::vec3 wind{0.0f};       // m/s, the way the air moves (rockets turn into it); still by default
+  // How far it draws, m (the far plane): 0 keeps the Render tab's setting;
+  // a big outdoor place sets more.
+  float drawDistance = 0.0f;
+  // How bright its sky and the light from it are, times the Render tab's
+  // ambient: a night sky photographed bright (moonlit skies are long
+  // exposures) is turned down here.
+  float skyBrightness = 1.0f;
   SceneCameraPose camera;
   SceneSun sun;
   SceneFog fog;
+  std::optional<SceneTerrain> terrain;
+  std::optional<SceneForest> forest;
+  std::vector<SceneFence> fences;
+  std::vector<SceneFoliage> foliage;
   std::optional<ScenePlayerStart> player;
   std::vector<SceneModelEntry> models;
   std::vector<SceneGridEntry> grids;
@@ -305,6 +372,10 @@ SceneDescription parse(std::istream &in, const std::string &sourceName);
 // directory as given and prefixed with "../" (the binary runs from build/).
 // Files that fail to parse are skipped with a logged warning.
 std::vector<SceneDescription> discover(const std::string &directory);
+
+// Which of these scenes was read from a file of this name ("02_yard.scene"),
+// whatever folder it was read from; -1 for none.
+int indexOfFile(const std::vector<SceneDescription> &scenes, std::string_view fileName);
 
 // The scene as .scene text: the header comment, the global keys, [camera],
 // [sun], [fog], [player], then every [model], [grid], [ring] and [character]

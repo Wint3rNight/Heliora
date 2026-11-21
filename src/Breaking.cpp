@@ -172,12 +172,27 @@ void VulkanRenderer::clearBreakables() {
 // A piece's own model: kept in the model cache under key, so a rebuild
 // (Stop, an edit) makes nothing new for the first cut's pieces.
 int VulkanRenderer::pieceModel(const Breakable &object, const FracturePiece &shape,
-                               const std::string &key) {
+                               const std::string &plainKey) {
+  // A textured object's pieces wear its texture set: their own models.
+  const Surface *worn = object.texture.empty() ? nullptr : surface(object.texture);
+  const std::string key =
+      worn ? std::format("{}|{}|{}", plainKey, object.texture, object.textureMetres) : plainKey;
   int modelId = modelManager.findModel(key);
   if (modelId < 0) {
-    modelId = modelManager.createModel(key,
-                                       makePieceMesh(shape, object.colour, rawColour(object.colour)),
-                                       false, false, device, textureManager, descriptorManager);
+    if (worn) {
+      // makePieceMesh's coordinates are in metres already; the cut faces a
+      // little darker, the stone's inside.
+      MeshData mesh = makePieceMesh(shape, glm::vec3(1.0f), glm::vec3(0.78f));
+      for (Vertex &v : mesh.vertices)
+        v.tex /= std::max(object.textureMetres, 0.01f);
+      std::vector<MeshData> meshes;
+      meshes.push_back(std::move(mesh));
+      modelId = modelManager.createModel(key, std::move(meshes), {worn->material}, device);
+    } else {
+      modelId = modelManager.createModel(key,
+                                         makePieceMesh(shape, object.colour, rawColour(object.colour)),
+                                         false, false, device, textureManager, descriptorManager);
+    }
     if (gDeferredGeometry)
       gDeferredGeometry->push_back(modelId);
     else
@@ -226,6 +241,10 @@ void VulkanRenderer::rebuildBreakables() {
                      base.slideStrength * scale, false, desc.friction};
     object.glued = entry.glued;
     object.surface = surfaceOf(entry.material);
+    if (const Surface *worn = entry.texture.empty() ? nullptr : surface(entry.texture)) {
+      object.texture = entry.texture;
+      object.textureMetres = entry.textureSize > 0.0f ? entry.textureSize : worn->metres;
+    }
     const int objectIndex = static_cast<int>(breakables.size());
     breakables.push_back(object);
     std::vector<int> pieces;

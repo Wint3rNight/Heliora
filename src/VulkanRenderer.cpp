@@ -363,6 +363,10 @@ namespace {
 // ticks none.
 constexpr const char *kDefaultCharacterFile = "Resources/Characters/ganfaul.character";
 
+// A parry is handed to the animator for this long, s: past any parry clip's
+// end (the animator stops it there).
+constexpr float kParryShown = 3.0f;
+
 // The model cache's name for a generated shape: shape, size, colour and the
 // world grid. Entries with the same key share one model.
 std::string primitiveModelKey(const SceneModelEntry &entry) {
@@ -395,6 +399,26 @@ std::string primitiveModelKey(const SceneModelEntry &entry) {
 
 int VulkanRenderer::createPrimitiveModel(const SceneModelEntry &entry) {
   const glm::vec3 c = entry.color;
+  // A shape wearing a texture set: real stone, wood or cobbles at their
+  // real size, and no world grid.
+  if (const Surface *worn = entry.texture.empty() ? nullptr : surface(entry.texture)) {
+    const float metres = entry.textureSize > 0.0f ? entry.textureSize : worn->metres;
+    const std::string key = std::format("{}|{}|{}", primitiveModelKey(entry), entry.texture, metres);
+    if (int cached = modelManager.findModel(key); cached >= 0)
+      return cached;
+    MeshData mesh;
+    switch (*entry.shape) {
+    case PrimitiveShape::Box: mesh = makeBox(entry.size, c); break;
+    case PrimitiveShape::Sphere: mesh = makeSphere(entry.radius, c); break;
+    case PrimitiveShape::Capsule: mesh = makeCapsule(entry.radius, entry.height, c); break;
+    case PrimitiveShape::Plane: mesh = makePlane(entry.size.x, entry.size.z, c); break;
+    }
+    std::vector<MeshData> meshes;
+    meshes.push_back(wearSurface(std::move(mesh), metres));
+    const int modelId = modelManager.createModel(key, std::move(meshes), {worn->material}, device);
+    gpuDrivenGBufferPass.registerModelGeometry(modelId, modelManager);
+    return modelId;
+  }
   const std::string key = primitiveModelKey(entry);
   const bool worldGrid = showsWorldGrid(entry);
   if (int cached = modelManager.findModel(key); cached >= 0)
@@ -769,11 +793,16 @@ void VulkanRenderer::loadScene(const SceneDescription &desc, bool moveCamera) {
   }
   updateUnsaved();
 
+  // The ground first: what stands on it (on_ground) needs its heights.
+  buildGround();
   for (int i = 0; i < static_cast<int>(currentScene.models.size()); ++i)
     addEntry({SceneEntryRef::Kind::Model, i});
   for (int i = 0; i < static_cast<int>(currentScene.grids.size()); ++i)
     addEntry({SceneEntryRef::Kind::Grid, i});
   rebuildBreakables();
+  buildForest();
+  buildFoliage();
+  buildFences();
 
   for (const SceneRingEntry &ring : desc.rings) {
     if (ring.count <= 0)
@@ -816,11 +845,20 @@ void VulkanRenderer::loadScene(const SceneDescription &desc, bool moveCamera) {
   rootNode.update(glm::mat4(1.0f), 0.0f);
   updateEditorLines();
 
-  if (!desc.environmentHdr.empty() &&
-      desc.environmentHdr != activeEnvironmentHdr) {
-    spdlog::warn("Scene '{}' requests environment '{}', but runtime HDRI "
-                 "switching is not implemented yet; keeping the current sky.",
-                 desc.name, desc.environmentHdr);
+  // Its sky, while the GPU is idle (an empty one keeps the sky there is).
+  if (!desc.environmentHdr.empty() && desc.environmentHdr != activeEnvironmentHdr &&
+      !useEnvironment(desc.environmentHdr))
+    spdlog::warn("Scene '{}': couldn't load the sky '{}', keeping the current one", desc.name,
+                 desc.environmentHdr);
+  // How far it draws: its own, or the Render tab's put back.
+  if (desc.drawDistance > 0.0f) {
+    if (drawDistanceSetAside < 0.0f)
+      drawDistanceSetAside = imguiDrawDistance;
+    imguiDrawDistance = desc.drawDistance;
+    rebuildProjection();
+  } else if (drawDistanceSetAside >= 0.0f) {
+    imguiDrawDistance = std::exchange(drawDistanceSetAside, -1.0f);
+    rebuildProjection();
   }
 
   if (moveCamera && cameraPresetCallback)
@@ -859,6 +897,7 @@ void VulkanRenderer::applySunAndFog() {
   sceneUbo.fogParams.x = fog.density;
   sceneUbo.fogParams.y = fog.falloff;
   sceneUbo.fogParams.z = fog.max;
+  sceneUbo.fogColour = glm::vec4(fog.color, 0.0f);
 }
 
 int VulkanRenderer::modelFor(const SceneModelEntry &entry) {
@@ -889,6 +928,13 @@ void VulkanRenderer::addEntryNode(const SceneModelEntry &entry, int modelId,
   rootNode.addChild(std::move(node));
 }
 
+SceneModelEntry VulkanRenderer::onTheGround(SceneModelEntry entry) const {
+  if (entry.onGround && terrainGrid)
+    entry.transform.position.y += terrainGrid->heightAt(entry.transform.position.x,
+                                                        entry.transform.position.z);
+  return entry;
+}
+
 void VulkanRenderer::addEntry(SceneEntryRef ref) {
   const bool isGrid = ref.kind == SceneEntryRef::Kind::Grid;
   const SceneModelEntry &model = isGrid ? currentScene.grids[ref.index].model
@@ -905,7 +951,7 @@ void VulkanRenderer::addEntry(SceneEntryRef ref) {
            expandGrid(currentScene.grids[ref.index]))
         addEntryNode(copy, modelId, ref);
     else
-      addEntryNode(model, modelId, ref);
+      addEntryNode(onTheGround(model), modelId, ref);
   } catch (const std::exception &e) {
     spdlog::error("Scene '{}': failed to load {} '{}': {}", currentScene.name,
                   isGrid ? "grid model" : "model",
@@ -952,7 +998,8 @@ void VulkanRenderer::placeEntryOnly(SceneEntryRef ref) {
     placeBreakable(ref);
     return;
   }
-  auto place = [&](SceneNode &node, const SceneModelEntry &entry) {
+  auto place = [&](SceneNode &node, const SceneModelEntry &given) {
+    const SceneModelEntry entry = onTheGround(given);
     node.setTransform(entry.transform);
     if (node.physicsLink() >= 0) {
       // From bodyDescFor, since a plane's body sits under its surface.
@@ -1517,7 +1564,30 @@ bool VulkanRenderer::loadSceneAt(int index) {
   availableSceneNames[index] = fresh.name;
   loadScene(fresh);
   activeSceneIndex = index;
+  // Remembered for the next launch, by file name (run from build/ the path
+  // starts with ../).
+  if (rememberScene) {
+    const std::string name = std::filesystem::path(fresh.filePath).filename().string();
+    if (std::ofstream out(lastScenePath()); out << name << '\n')
+      spdlog::info("Opens with {} next time", name);
+    else
+      spdlog::warn("Couldn't write {}", lastScenePath());
+  }
   return true;
+}
+
+std::string VulkanRenderer::lastScenePath() const {
+  return (std::filesystem::path(settingsPath).parent_path() / ".last_scene").string();
+}
+
+int VulkanRenderer::lastSceneIndex() const {
+  if (!rememberScene)
+    return -1; // a capture opens what it's told, else the first
+  std::ifstream in(lastScenePath());
+  std::string name;
+  if (!std::getline(in, name))
+    return -1;
+  return SceneIO::indexOfFile(availableScenes, name);
 }
 
 void VulkanRenderer::requestSceneLoad(int index) {
@@ -2064,6 +2134,11 @@ void VulkanRenderer::buildCharacters() {
     wanted.push_back(start);
   }
 
+  // On generated ground, nobody starts under it.
+  if (terrainGrid)
+    for (Wanted &w : wanted)
+      w.feet.y = std::max(w.feet.y, terrainGrid->heightAt(w.feet.x, w.feet.z));
+
   std::map<const CharacterFileData *, size_t> copiesUsed;
   for (const Wanted &w : wanted) {
     LiveCharacter c;
@@ -2268,6 +2343,8 @@ void VulkanRenderer::poseCharacters(float alpha, float frameSeconds) {
       input.attackTime = c.melee.attackTime();
     }
     input.blocking = c.melee.state() == MeleeState::Blocking;
+    if (c.melee.sinceParry() < kParryShown)
+      input.parry = c.melee.sinceParry();
     // Hit stop: a blow that lands freezes every animation for a moment.
     c.animator->update(input, hitPause > 0.0f ? 0.0f : frameSeconds);
     if (i == playedCharacter) {
@@ -3256,7 +3333,7 @@ void VulkanRenderer::updateFrameUniforms() {
 // directly.
 void VulkanRenderer::updateDayNightSun() {
   if (!imguiDayNightEnable) {
-    sceneUbo.qualityToggles2.w = imguiIblIntensity;
+    sceneUbo.qualityToggles2.w = imguiIblIntensity * currentScene.skyBrightness;
     return;
   }
   static auto lastTime = std::chrono::steady_clock::now();
@@ -3293,7 +3370,7 @@ void VulkanRenderer::updateDayNightSun() {
   // day factor so glossy surfaces don't keep reflecting baked daylight
   // through the night. User's manual slider still scales on top.
   sceneUbo.qualityToggles2.w =
-      imguiIblIntensity * (0.08f + 0.92f * dayFactor);
+      imguiIblIntensity * currentScene.skyBrightness * (0.08f + 0.92f * dayFactor);
 }
 
 // The Render and Lighting panels' settings, packed into the UBO's toggles.
@@ -4508,6 +4585,8 @@ void VulkanRenderer::initIBL() {
       textureManager.createIrradianceMap(iblSkyboxImageIndex, device);
   prefilteredEnvImageIndex =
       textureManager.createPrefilteredEnvMap(iblSkyboxImageIndex, device);
+  environments[activeEnvironmentHdr] = {iblSkyboxImageIndex, irradianceImageIndex,
+                                        prefilteredEnvImageIndex};
   brdfLutImageIndex = textureManager.loadBrdfLut(device);
   ssaoNoiseImageIndex = textureManager.createSsaoNoiseTexture(device);
   spdlog::info("IBL: done.");
@@ -4519,6 +4598,34 @@ void VulkanRenderer::initIBL() {
       textureManager.getImageView(brdfLutImageIndex),
       textureManager.getImageView(ssaoNoiseImageIndex), ssaoNoiseSampler,
       textureManager.getImageView(iblSkyboxImageIndex));
+}
+
+bool VulkanRenderer::useEnvironment(const std::string &hdr) {
+  auto it = environments.find(hdr);
+  if (it == environments.end()) {
+    try {
+      Environment e;
+      e.skybox = textureManager.loadSkybox(hdr, device, descriptorManager);
+      e.irradiance = textureManager.createIrradianceMap(e.skybox, device);
+      e.prefiltered = textureManager.createPrefilteredEnvMap(e.skybox, device);
+      it = environments.emplace(hdr, e).first;
+    } catch (const std::exception &error) {
+      spdlog::error("Sky {}: {}", hdr, error.what());
+      return false;
+    }
+  }
+  iblSkyboxImageIndex = it->second.skybox;
+  irradianceImageIndex = it->second.irradiance;
+  prefilteredEnvImageIndex = it->second.prefiltered;
+  activeEnvironmentHdr = hdr;
+  descriptorManager.updateIblDescriptors(
+      device.getLogicalDevice(), textureManager.getImageView(irradianceImageIndex), iblSampler,
+      textureManager.getImageView(prefilteredEnvImageIndex),
+      textureManager.getImageView(brdfLutImageIndex),
+      textureManager.getImageView(ssaoNoiseImageIndex), ssaoNoiseSampler,
+      textureManager.getImageView(iblSkyboxImageIndex));
+  spdlog::info("Sky: {}", hdr);
+  return true;
 }
 
 void VulkanRenderer::cleanupIBL() {
@@ -4535,10 +4642,12 @@ void VulkanRenderer::cleanupIBL() {
 
 // Cleanup
 
-void VulkanRenderer::addInstancedModel(
-    int modelId, const std::vector<glm::mat4> &transforms) {
+void VulkanRenderer::addInstancedModel(int modelId, const std::vector<glm::mat4> &transforms,
+                                       float drawDistance, float shadowDistance) {
   InstancedDrawable drawable;
   drawable.modelId = modelId;
+  drawable.drawDistance = drawDistance;
+  drawable.shadowDistance = shadowDistance;
   drawable.instances.reserve(transforms.size());
   for (const glm::mat4 &t : transforms) {
     InstanceData id{};
@@ -4661,7 +4770,7 @@ static glm::uvec4 materialTextureIndices0(const Material &mat) {
 static glm::uvec4 materialTextureIndices1(const Material &mat) {
   const uint32_t materialFlags =
       (mat.isCloth ? 1u : 0u) | (mat.alphaMasked ? 2u : 0u) |
-      (mat.alphaBlended ? 4u : 0u) | (mat.worldGrid ? 8u : 0u);
+      (mat.alphaBlended ? 4u : 0u) | (mat.worldGrid ? 8u : 0u) | (mat.terrain ? 16u : 0u);
   const uint32_t alphaCutoff255 = static_cast<uint32_t>(
       glm::clamp(mat.alphaCutoff, 0.0f, 1.0f) * 255.0f + 0.5f);
   return glm::uvec4(static_cast<uint32_t>(mat.aoTextureId), materialFlags,
@@ -4832,6 +4941,12 @@ void VulkanRenderer::collectMeshInstances() {
   visit(visit, rootNode);
 }
 
+static int lodForDistance(float distance, float lodNear, float lodFar,
+                          const Mesh &mesh) {
+  const int lod = distance < lodNear ? 0 : distance < lodFar ? 1 : 2;
+  return std::min(lod, mesh.getLodCount() - 1);
+}
+
 void VulkanRenderer::recordShadowCommands(VkCommandBuffer cmd) {
   vkResetCommandBuffer(cmd, 0);
 
@@ -4842,8 +4957,31 @@ void VulkanRenderer::recordShadowCommands(VkCommandBuffer cmd) {
 
   vkdbgBeginLabel(cmd, "CSM Shadow Pass", 1.0f, 0.4f, 0.1f);
   metrics.beginPassTimestamp(cmd, PerformanceMetrics::GpuPass::Shadow);
-  shadowPass.recordCsm(cmd, frameMeshes, pipeline, descriptorManager, sceneUbo,
-                       imguiShadowFrontFaceCull, imguiCullShadowCasters);
+  // The instanced groups close enough to cast, at the LOD they're drawn at.
+  frameInstancedCasters.clear();
+  const glm::vec3 eye(sceneUbo.cameraPosition);
+  for (const InstancedDrawable &drawable : instancedDrawables) {
+    const float distance = glm::length(drawable.groupCenter - eye);
+    if (drawable.instances.empty() || distance - drawable.groupRadius > drawable.shadowDistance)
+      continue;
+    if (const MeshModel *model = modelManager.getModel(drawable.modelId))
+      for (size_t k = 0; k < model->getMeshCount(); ++k) {
+        const Mesh *mesh = model->getMesh(k);
+        if (mesh->getMaterial().alphaBlended)
+          continue;
+        ShadowInstancedCaster caster;
+        caster.mesh = mesh;
+        caster.instances = drawable.instanceBuffer.get();
+        caster.count = static_cast<uint32_t>(drawable.instances.size());
+        caster.lod = lodForDistance(distance, drawable.lodNear > 0.0f ? drawable.lodNear : imguiLodNear,
+                                    drawable.lodFar > 0.0f ? drawable.lodFar : imguiLodFar, *mesh);
+        caster.center = drawable.groupCenter;
+        caster.radius = drawable.groupRadius;
+        frameInstancedCasters.push_back(caster);
+      }
+  }
+  shadowPass.recordCsm(cmd, frameMeshes, frameInstancedCasters, pipeline, descriptorManager,
+                       sceneUbo, imguiShadowFrontFaceCull, imguiCullShadowCasters);
   metrics.endPassTimestamp(cmd, PerformanceMetrics::GpuPass::Shadow);
   vkdbgEndLabel(cmd);
 
@@ -5003,12 +5141,6 @@ void VulkanRenderer::recordPostCommands(VkCommandBuffer cmd,
     throw std::runtime_error("Failed to end post command buffer");
 }
 
-static int lodForDistance(float distance, float lodNear, float lodFar,
-                          const Mesh &mesh) {
-  const int lod = distance < lodNear ? 0 : distance < lodFar ? 1 : 2;
-  return std::min(lod, mesh.getLodCount() - 1);
-}
-
 // Hands every opaque mesh and instanced group to the GPU-driven pass when
 // the scene has at least minCandidates of them and the pass is ready. False
 // means the CPU path draws this frame.
@@ -5050,17 +5182,24 @@ bool VulkanRenderer::prepareGpuDrivenFrame(uint32_t currentImage,
     if (!mdl || drawable.instances.empty())
       continue;
     const float distance = glm::length(drawable.groupCenter - camera);
+    // Groups past their draw distance or out of view aren't handed over at
+    // all: every instance handed over is copied into this frame's buffer.
+    if ((drawable.drawDistance > 0.0f && distance - drawable.groupRadius > drawable.drawDistance) ||
+        !sphereInFrustum(frustumPlanes, drawable.groupCenter, drawable.groupRadius))
+      continue;
     const glm::vec3 radius(drawable.groupRadius);
     for (size_t k = 0; k < mdl->getMeshCount(); k++) {
       const Mesh &mesh = *mdl->getMesh(k);
       const Material &mat = mesh.getMaterial();
       if (mat.alphaBlended)
         continue;
-      const int lod = lodForDistance(distance, imguiLodNear, imguiLodFar, mesh);
+      const int lod = lodForDistance(distance, drawable.lodNear > 0.0f ? drawable.lodNear : imguiLodNear,
+                                     drawable.lodFar > 0.0f ? drawable.lodFar : imguiLodFar, mesh);
       if (gpuDrivenGBufferPass.addInstanced(
               &mesh, lod, drawable.instances, materialTextureIndices0(mat),
               materialTextureIndices1(mat), drawable.groupCenter - radius,
-              drawable.groupCenter + radius))
+              drawable.groupCenter + radius,
+              mat.doubleSided ? VK_CULL_MODE_NONE : VK_CULL_MODE_BACK_BIT))
         metrics.recordDrawCall(static_cast<uint32_t>(
             mesh.getIndexCount(lod) * drawable.instances.size()));
     }
@@ -5115,6 +5254,8 @@ void VulkanRenderer::collectGBufferDrawItems(
                          drawable.groupRadius))
       continue;
     const float distance = glm::length(drawable.groupCenter - camera);
+    if (drawable.drawDistance > 0.0f && distance - drawable.groupRadius > drawable.drawDistance)
+      continue;
     for (size_t k = 0; k < mdl->getMeshCount(); k++) {
       const Mesh *mesh = mdl->getMesh(k);
       const Material &mat = mesh->getMaterial();
@@ -5123,13 +5264,14 @@ void VulkanRenderer::collectGBufferDrawItems(
       GBufferDrawItem item{};
       item.kind = GBufferDrawKind::Instanced;
       item.mesh = mesh;
-      item.lod = lodForDistance(distance, imguiLodNear, imguiLodFar, *mesh);
+      item.lod = lodForDistance(distance, drawable.lodNear > 0.0f ? drawable.lodNear : imguiLodNear,
+                                drawable.lodFar > 0.0f ? drawable.lodFar : imguiLodFar, *mesh);
       item.push.texIdx0 = materialTextureIndices0(mat);
       item.push.texIdx1 = materialTextureIndices1(mat);
       const glm::vec3 radius(drawable.groupRadius);
       item.aabbMin = drawable.groupCenter - radius;
       item.aabbMax = drawable.groupCenter + radius;
-      item.cullMode = VK_CULL_MODE_BACK_BIT;
+      item.cullMode = mat.doubleSided ? VK_CULL_MODE_NONE : VK_CULL_MODE_BACK_BIT;
       item.instanceBuffer = drawable.instanceBuffer.get();
       item.instances = &drawable.instances;
       item.instanceCount = static_cast<uint32_t>(drawable.instances.size());

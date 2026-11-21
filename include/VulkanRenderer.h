@@ -76,6 +76,14 @@ struct InstancedDrawable {
   // frustum culling and LOD selection.
   glm::vec3 groupCenter = glm::vec3(0.0f);
   float groupRadius = 0.0f;
+  // Drawn only while its sphere is within drawDistance of the camera (0:
+  // always), and casting shadows within shadowDistance (0: never): grass
+  // goes beyond a few tens of metres, trees cast as far as the cascades go.
+  float drawDistance = 0.0f;
+  float shadowDistance = 1e9f;
+  // Its own LOD distances, m (0: the Render tab's): plants switch to their
+  // lighter LODs far sooner than buildings.
+  float lodNear = 0.0f, lodFar = 0.0f;
 };
 
 class CommandThreadPool;
@@ -117,6 +125,11 @@ public:
   // (and leaves the current scene untouched) when the index is out of range
   // or the file doesn't parse; the Scene tab shows why.
   bool loadSceneAt(int index);
+  // The scene loaded last time (Resources/.last_scene, this machine's, not
+  // in git), or -1 if there's none or its file is gone. Captures pass false
+  // to setRememberScene, so they neither open it nor replace it.
+  int lastSceneIndex() const;
+  void setRememberScene(bool on) { rememberScene = on; }
   // Deferred load, safe to call from UI callbacks that run mid-record; the
   // switch happens at the top of the next draw().
   // Asks first when the current scene has unsaved changes.
@@ -212,7 +225,10 @@ public:
   SceneNode &getRootNode();
   void updateCameraView(const glm::mat4 &viewMatrix,
                         const glm::vec3 &cameraPosition);
-  void addInstancedModel(int modelId, const std::vector<glm::mat4> &transforms);
+  // An instanced group of copies of one model; see InstancedDrawable for
+  // the distances (0 draw distance: always drawn).
+  void addInstancedModel(int modelId, const std::vector<glm::mat4> &transforms,
+                         float drawDistance = 0.0f, float shadowDistance = 1e9f);
   void cleanup();
   void notifyResize();
 
@@ -408,6 +424,29 @@ private:
   // Every character from the scene, in edit or play mode: the old ones'
   // nodes and bodies go first. The GPU must be idle (a copy may be new).
   void buildCharacters();
+  // The ground (step F5, src/Ground.cpp): the scene's generated terrain in
+  // tiles with one height field body and an invisible wall at its play
+  // radius, the forest scattered on it, and its fences. Built by loadScene
+  // after the scene's entries; terrainGrid is the ground's heights.
+  void buildGround();
+  void buildForest();
+  void buildFoliage();
+  void buildFences();
+  // Texture sets (src/Surfaces.cpp): a folder of maps as a material, made
+  // once, and the metres its scan covers; null if it can't be read.
+  struct Surface {
+    Material material;
+    float metres = 2.0f;
+    bool ok = false;
+  };
+  std::map<std::string, Surface> surfaces;
+  const Surface *surface(const std::string &folder);
+  // The mesh with texture coordinates in metres across each face over
+  // `metres` a repeat, and white vertex colours.
+  static MeshData wearSurface(MeshData mesh, float metres);
+  std::optional<HeightGrid> terrainGrid;
+  // The entry as placed: an on_ground one's height taken from the ground.
+  SceneModelEntry onTheGround(SceneModelEntry entry) const;
   void clearCharacters();
   // Edit mode: a character's node at its entry's place, after an edit.
   void placeCharacter(int index);
@@ -631,6 +670,9 @@ private:
     LinkLimits limits;
     bool glued = false;
     SoundSurface surface = SoundSurface::Stone;
+    // The texture set its pieces wear, if any, and its repeat in metres.
+    std::string texture;
+    float textureMetres = 2.0f;
   };
   struct BreakPiece {
     int object = 0; // into breakables
@@ -989,6 +1031,8 @@ private:
   std::vector<std::string> availableSceneNames; // display names for ImGui
   int activeSceneIndex = -1;
   int pendingSceneIndex = -1;   // set by the UI, applied at next draw()
+  bool rememberScene = true;    // a loaded scene goes into .last_scene
+  std::string lastScenePath() const; // .last_scene, next to settings.cfg
   std::string sceneError; // why the last scene pick failed, for the UI
 
   // --- Saving the scene ---
@@ -1040,6 +1084,18 @@ private:
   int iblSkyboxImageIndex = -1; // index into TextureManager::textureImages
   int irradianceImageIndex = -1;
   int prefilteredEnvImageIndex = -1;
+  // Each sky loaded so far and its lighting maps, so a scene switching back
+  // to one reuses them (step F5: the compound's night sky).
+  struct Environment {
+    int skybox = -1, irradiance = -1, prefiltered = -1;
+  };
+  std::map<std::string, Environment> environments;
+  // Lights the world with this HDRI from now on; false (and the sky as it
+  // was) if it couldn't be loaded. The GPU must be idle.
+  bool useEnvironment(const std::string &hdr);
+  // The Render tab's draw distance while a scene that sets its own is
+  // loaded, to put back afterwards (below 0: none set aside).
+  float drawDistanceSetAside = -1.0f;
   int brdfLutImageIndex = -1;
   int ssaoNoiseImageIndex = -1;
   VkSampler iblSampler = VK_NULL_HANDLE;
@@ -1324,6 +1380,7 @@ private:
                              const VkRect2D &scissor, VkDescriptorSet vpSet,
                              VkDescriptorSet bindlessSet);
   void recordShadowCommands(VkCommandBuffer cmd);
+  std::vector<ShadowInstancedCaster> frameInstancedCasters; // kept between frames
   void recordSsaoComputeCommands(VkCommandBuffer cmd, uint32_t currentImage);
   void recordPostCommands(VkCommandBuffer cmd, uint32_t currentImage);
   void recordGBufferPass(VkCommandBuffer cmd, uint32_t currentImage,

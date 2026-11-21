@@ -8,8 +8,9 @@
 // them. A tap of the attack button throws the next light blow of a three-hit
 // combo; holding it past heavyHold throws the heavy one. A press during a
 // blow is remembered for a moment and chains into the next blow once its
-// window opens; a dodge can cancel a blow's recovery, never its wind-up or
-// its strike. Block is held. No physics or animation here, so it's tested
+// window opens; a dodge or the block can cancel a blow's recovery, moving
+// its later part, never its wind-up or its strike. Block is held; pressing
+// it parries for a moment. No physics or animation here, so it's tested
 // like the rest of heliora_core.
 
 // What a blow strikes with.
@@ -41,8 +42,15 @@ struct MeleeTuning {
   MeleeAttack heavy{Limb::RightFoot, 0.35f, 0.15f, 0.6f, 1.0f, 40.0f, 7.0f, 500.0f};
   float heavyHold = 0.2f;   // s the button is held for the heavy blow
   float buffer = 0.3f;      // s a press is remembered
-  float parryWindow = 0.2f; // s after the block goes up: a blow then is parried
+  // A press of block parries for parryWindow, held or let go; one sooner
+  // than parryRest after the last press only blocks, so mashing it never
+  // parries (est.).
+  float parryWindow = 0.2f;
+  float parryRest = 0.6f;
   float blockReduce = 0.8f; // the share of a blow's damage a block takes off
+  // Moving cuts a blow short only this far into its recovery (0 to 1); a
+  // dodge or the block cut it short anywhere in it (est.).
+  float moveCancel = 0.5f;
   bool operator==(const MeleeTuning &) const = default;
 };
 
@@ -63,6 +71,7 @@ struct MeleeInput {
   bool attack = false; // the attack button, held
   bool block = false;  // held
   bool dodge = false;  // went down this frame
+  bool move = false;   // a move key held
   bool busy = false;   // the powers hold something: the attack button throws it instead
 };
 
@@ -70,7 +79,8 @@ struct MeleeEvents {
   int started = -1;          // a blow started: which
   bool strikeOpened = false; // its window to hit opened this frame
   bool strikeClosed = false; // and closed
-  bool cancelled = false;    // a dodge cut its recovery short
+  bool cancelled = false;    // moving, a dodge or the block cut its recovery short
+  bool parried = false;      // block went down, and it parries
 };
 
 class MeleeController {
@@ -80,9 +90,9 @@ public:
   int attack() const { return attack_; }          // the blow under way, or -1
   float attackTime() const { return time_; }      // s into it
   bool striking() const { return striking_; }     // in its window to hit
-  bool parrying(const MeleeTuning &t) const {     // the block just went up
-    return state_ == MeleeState::Blocking && time_ < t.parryWindow;
-  }
+  // A press of block just now parries (held since or let go).
+  bool parrying(const MeleeTuning &t) const { return sinceParry_ < t.parryWindow; }
+  float sinceParry() const { return sinceParry_; } // s since the last parry began
   // Hit hard while not blocking: no moves for this long.
   void stagger(float seconds);
   const MeleeAttack &blow(int which, const MeleeTuning &t) const {
@@ -101,4 +111,7 @@ private:
   int request = -1;        // a blow asked for, waiting: 0 light, kHeavyAttack heavy
   float requestAge = 0.0f;
   float staggered = 0.0f;
+  float sinceParry_ = 1e9f;
+  float sinceBlockPress = 1e9f; // s since block last went down
+  bool blockWasDown = false;
 };

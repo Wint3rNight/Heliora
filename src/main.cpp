@@ -83,7 +83,8 @@ struct FlyState {
 };
 
 // The startup scene: argv[1] if there is one (an index into the scenes found,
-// or a path to a .scene file), otherwise the first scene found. False when
+// or a path to a .scene file), otherwise the one open last time, otherwise
+// the first scene found. False when
 // there's no scene at all. Scenes are data-driven: Resources/Scenes/*.scene
 // files describe the models, transforms, animations, rings and camera pose,
 // and the Scene panel switches between them.
@@ -108,6 +109,9 @@ bool loadStartupScene(int argc, char **argv) {
                 << "': " << e.what() << std::endl;
     }
   }
+  // Otherwise the one open last time, else the first.
+  if (const int last = vulkanRenderer.lastSceneIndex(); !sceneLoaded && last >= 0)
+    sceneLoaded = vulkanRenderer.loadSceneAt(last);
   if (!sceneLoaded && vulkanRenderer.hasScenes())
     sceneLoaded = vulkanRenderer.loadSceneAt(0);
   return sceneLoaded;
@@ -157,6 +161,22 @@ void updateFlying(FlyState &fly, bool typing, bool asking) {
       inputManager.setCursorCaptured(false);
     }
   }
+}
+
+// The game has the mouse while playing and the editor's panels while
+// stopped: Play (the button, F5 or the start) locks the cursor, Stop frees
+// it, and Tab still swaps in either. Losing the window's focus frees it
+// too (GLFW does that, and locks it again on coming back).
+void followPlayMode(FlyState &fly, bool &wasPlaying) {
+  const bool playing = vulkanRenderer.isPlaying();
+  if (playing == wasPlaying)
+    return;
+  wasPlaying = playing;
+  fly.cameraMode = playing;
+  fly.rightMouseFlying = false;
+  inputManager.setCursorCaptured(playing);
+  if (!playing && !vulkanRenderer.isUiVisible())
+    vulkanRenderer.toggleUiVisibility();
 }
 
 // The editor's mouse and keys: selecting with a click, undo and redo, save,
@@ -369,6 +389,7 @@ int main(int argc, char **argv) {
            (dot == std::string::npos ? "" : path.substr(dot));
   };
   if (capturePath) {
+    vulkanRenderer.setRememberScene(false); // a capture's scene isn't the user's
     if (!std::getenv("HELIORA_CAPTURE_PLAY"))
       vulkanRenderer.togglePlayMode();
     if (!std::getenv("HELIORA_CAPTURE_UI"))
@@ -376,6 +397,8 @@ int main(int argc, char **argv) {
     inputManager.setCursorCaptured(false);
   }
   int frameNumber = 0;
+  // Not what it is, so the first frame sets the cursor for the mode it's in.
+  bool wasPlaying = !vulkanRenderer.isPlaying();
 
   if (!loadStartupScene(argc, argv)) {
     // Nothing to show without a scene, so say why instead of opening an
@@ -408,6 +431,7 @@ int main(int argc, char **argv) {
     const bool typing = vulkanRenderer.imguiWantsTextInput();
     const bool asking = vulkanRenderer.promptOpen();
     if (!capturePath) {
+      followPlayMode(fly, wasPlaying);
       updateFlying(fly, typing, asking);
       processInput(typing);
       handleEditorKeys(fly, typing, asking);

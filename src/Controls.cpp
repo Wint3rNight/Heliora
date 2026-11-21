@@ -24,13 +24,13 @@ constexpr std::array<ActionInfo, static_cast<size_t>(Action::Count)> kActions = 
     {"right", "Right"},
     {"run", "Run (again quickly: sprint)"},
     {"crouch", "Crouch"},
-    {"aim", "Aim"},
+    {"aim", "Aim the powers"},
     {"jump", "Jump"},
     {"dodge", "Dodge"},
-    {"fire", "Fire (press: throw what's held)"},
+    {"fire", "Punch, hold to kick (aiming: grab, then throw)"},
     {"reveal", "Reveal"},
     {"burst", "Burst"},
-    {"block", "Block (held)"},
+    {"block", "Block (held; a press parries)"},
 }};
 
 // Keys with names of their own; letters, digits, F keys and keypad digits

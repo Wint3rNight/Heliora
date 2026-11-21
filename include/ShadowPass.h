@@ -11,6 +11,18 @@
 #include <vector>
 #include <vulkan/vulkan.h>
 
+// An instanced group that casts a shadow this frame (the forest's trees, the
+// grass near the camera): its mesh at the LOD it's drawn at, its instance
+// buffer, and the sphere around all of it.
+struct ShadowInstancedCaster {
+  const Mesh *mesh = nullptr;
+  VkBuffer instances = VK_NULL_HANDLE;
+  uint32_t count = 0;
+  int lod = 0;
+  glm::vec3 center{0.0f};
+  float radius = 0.0f;
+};
+
 class ShadowPass {
 public:
   void create(VulkanDevice &device, VkRenderPass renderPass,
@@ -24,7 +36,10 @@ public:
   // Both draw the frame's opaque meshes (VulkanRenderer::frameMeshes). With
   // cullShadowCasters, each cascade or cube face skips the meshes outside its
   // clip volume.
+  // The cascades also take the instanced casters, each where its sphere
+  // reaches.
   void recordCsm(VkCommandBuffer cmd, const std::vector<MeshInstance> &meshes,
+                 const std::vector<ShadowInstancedCaster> &instanced,
                  const VulkanPipeline &pipeline,
                  const DescriptorManager &descriptorManager,
                  const SceneUniformBuffer &sceneUbo, bool frontFaceCull,

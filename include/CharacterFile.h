@@ -56,12 +56,14 @@ enum class ClipSlot : uint8_t {
   PowerThrow,
   PowerBurst,
   // Melee (step F3): the combo's three blows and the heavy one over the
-  // whole body; the block on the upper body, over whatever the legs do.
+  // whole body; on the upper body, over whatever the legs do, the guard
+  // held up while blocking and the parry played once on a press.
   Attack1,
   Attack2,
   Attack3,
   AttackHeavy,
   Block,
+  Parry,
   Count
 };
 

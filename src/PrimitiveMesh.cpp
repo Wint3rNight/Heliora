@@ -2,6 +2,7 @@
 
 #include <glm/gtc/constants.hpp>
 
+#include <algorithm>
 #include <cmath>
 
 namespace {
@@ -120,5 +121,81 @@ MeshData makePlane(float sizeX, float sizeZ, glm::vec3 color) {
   MeshData mesh;
   addQuad(mesh, glm::vec3(0.0f), glm::vec3(0, 1, 0), glm::vec3(1, 0, 0),
           glm::vec3(0, 0, -1), sizeX * 0.5f, sizeZ * 0.5f, color);
+  return mesh;
+}
+
+MeshData makePine(const PineDesc &d) {
+  MeshData mesh;
+  const int sides = std::max(d.sides, 3);
+  const auto ring = [&](int s) {
+    const float a = glm::two_pi<float>() * static_cast<float>(s) / static_cast<float>(sides);
+    return glm::vec2(std::cos(a), -std::sin(a)); // counter-clockwise seen from above
+  };
+  const auto vertex = [&](glm::vec3 p, glm::vec3 n, glm::vec3 color, glm::vec2 uv) {
+    const glm::vec3 nn = glm::normalize(n);
+    glm::vec3 t = glm::cross(glm::vec3(0, 1, 0), nn);
+    t = glm::length(t) > 1e-4f ? glm::normalize(t) : glm::vec3(1, 0, 0);
+    mesh.vertices.push_back({p, color, uv, nn, t, glm::normalize(glm::cross(nn, t))});
+    return static_cast<uint32_t>(mesh.vertices.size() - 1);
+  };
+  // The trunk: a tapering tube to just under the top, smooth sided.
+  const float trunkTop = d.height * 0.97f;
+  const uint32_t trunk = static_cast<uint32_t>(mesh.vertices.size());
+  for (int s = 0; s <= sides; ++s) {
+    const glm::vec2 r = ring(s % sides);
+    const float u = static_cast<float>(s) / static_cast<float>(sides);
+    vertex(glm::vec3(r.x, 0.0f, r.y) * d.trunkRadius, glm::vec3(r.x, 0.0f, r.y), d.bark, {u, 1.0f});
+    vertex(glm::vec3(r.x * d.trunkRadius * 0.15f, trunkTop, r.y * d.trunkRadius * 0.15f),
+           glm::vec3(r.x, 0.0f, r.y), d.bark, {u, 0.0f});
+  }
+  for (int s = 0; s < sides; ++s) {
+    const uint32_t a = trunk + 2 * s, b = a + 2;
+    for (uint32_t i : {a, b, a + 1, b, b + 1, a + 1})
+      mesh.indices.push_back(i);
+  }
+  // The tiers, bottom to top, each overlapping the next; the needles darken
+  // a little toward the bottom, where less light gets in.
+  const int tiers = std::max(d.tiers, 1);
+  const float crownFrom = d.height * std::clamp(d.crownBase, 0.0f, 0.9f);
+  const float step = (d.height - crownFrom) / static_cast<float>(tiers);
+  for (int k = 0; k < tiers; ++k) {
+    const float t = static_cast<float>(k) / static_cast<float>(tiers);
+    const float base = crownFrom + step * static_cast<float>(k);
+    const float top = k == tiers - 1 ? d.height : std::min(base + step * 1.9f, d.height);
+    const float radius = d.crownRadius * (1.0f - 0.8f * t);
+    const float droop = std::min(0.35f * step, radius * 0.3f); // the underside's middle sits this far up
+    const glm::vec3 color = d.needles * (0.8f + 0.35f * t);
+    const float slope = radius / std::max(top - base, 1e-3f);
+    const uint32_t first = static_cast<uint32_t>(mesh.vertices.size());
+    // The cone: a ring at the base and a tip per side (so each side keeps
+    // its own normal at the tip).
+    for (int s = 0; s <= sides; ++s) {
+      const glm::vec2 r = ring(s % sides);
+      const glm::vec3 n(r.x, slope, r.y);
+      const float u = static_cast<float>(s) / static_cast<float>(sides);
+      vertex(glm::vec3(r.x * radius, base, r.y * radius), n, color, {u, 1.0f});
+      vertex(glm::vec3(0.0f, top, 0.0f), n, color, {u, 0.0f});
+    }
+    for (int s = 0; s < sides; ++s) {
+      const uint32_t a = first + 2 * s, b = a + 2;
+      for (uint32_t i : {a, b, a + 1})
+        mesh.indices.push_back(i);
+    }
+    // The underside: from the rim up to a point over the trunk, facing down.
+    const uint32_t under = static_cast<uint32_t>(mesh.vertices.size());
+    const glm::vec3 darker = color * 0.6f;
+    for (int s = 0; s < sides; ++s) {
+      const glm::vec2 r = ring(s);
+      vertex(glm::vec3(r.x * radius, base, r.y * radius), glm::vec3(r.x * 0.3f, -1.0f, r.y * 0.3f),
+             darker, {0.0f, 0.0f});
+    }
+    const uint32_t middle = vertex(glm::vec3(0.0f, base + droop, 0.0f), glm::vec3(0, -1, 0), darker,
+                                   {0.0f, 0.0f});
+    for (int s = 0; s < sides; ++s) {
+      const uint32_t a = under + s, b = under + (s + 1) % sides;
+      for (uint32_t i : {a, middle, b})
+        mesh.indices.push_back(i);
+    }
+  }
   return mesh;
 }

@@ -272,6 +272,16 @@ struct SceneUniformBuffer {
   // transparent.frag declare it; it's last so the others' blocks still match.
   alignas(16) glm::vec4 flashPosition = glm::vec4(0.0f);
   alignas(16) glm::vec4 flashColour = glm::vec4(0.0f);
+  // What fog fades to (rgb), the scene's [fog] color. Last, so shaders that
+  // don't fog can leave it out of their copy of the block.
+  alignas(16) glm::vec4 fogColour = glm::vec4(0.55f, 0.62f, 0.72f, 0.0f);
+  // The scene's generated ground: its four layers' textures (albedo, normal,
+  // ambient occlusion-roughness-metal) and sizes, m a repeat, for the
+  // G-buffer shaders' terrain mode (Shaders/terrain_layers.glsl).
+  alignas(16) glm::uvec4 terrainAlbedo = glm::uvec4(0u);
+  alignas(16) glm::uvec4 terrainNormal = glm::uvec4(0u);
+  alignas(16) glm::uvec4 terrainArm = glm::uvec4(0u);
+  alignas(16) glm::vec4 terrainScale = glm::vec4(4.0f);
 };
 
 struct MaterialProbePushConstants {

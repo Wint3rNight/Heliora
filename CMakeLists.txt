@@ -167,6 +167,10 @@ set(HELIORA_CORE_SOURCES
         ${CMAKE_CURRENT_SOURCE_DIR}/src/SpringKick.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/Powers.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/Melee.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/Terrain.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/Scatter.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/Fence.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/Megascans.cpp
 )
 list(REMOVE_ITEM ALL_SOURCES ${HELIORA_CORE_SOURCES})
 add_library(heliora_core STATIC ${HELIORA_CORE_SOURCES})
@@ -278,6 +282,10 @@ add_executable(heliora_tests
         tests/ScenePhysicsTests.cpp
         tests/SceneViewportTests.cpp
         tests/SceneTests.cpp
+        tests/TerrainTests.cpp
+        tests/ScatterTests.cpp
+        tests/FenceTests.cpp
+        tests/MegascansTests.cpp
         tests/SettingsFileTests.cpp
         tests/SkeletonTests.cpp
         tests/SkinningTests.cpp

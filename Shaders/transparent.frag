@@ -36,6 +36,7 @@ layout(set = 0, binding = 0) uniform SceneUniformBuffer {
     vec4 visualToggles;
     vec4 flashPosition; // a muzzle flash's light, for a frame: no shadow
     vec4 flashColour;   // rgb times a (0 off)
+    vec4 fogColour;     // rgb: what fog fades to (the scene's [fog] color)
 } scene;
 
 layout(set = 1, binding = 0) uniform sampler2D textures[];
@@ -197,7 +198,7 @@ void main() {
                              max(scene.cameraPosition.y, 0.0));
     float fog = (1.0 - exp(-scene.fogParams.x * viewDist)) * heightFactor;
     fog = clamp(fog, 0.0, scene.fogParams.z);
-    color = mix(color, vec3(0.55, 0.62, 0.72), fog);
+    color = mix(color, scene.fogColour.rgb, fog);
 
     outColor = vec4(min(color, vec3(12.0)), alpha);
 }

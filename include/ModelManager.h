@@ -3,6 +3,7 @@
 #include "Model.h"
 #include "PhysicsWorld.h"
 #include "PrimitiveMesh.h"
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <string>
@@ -22,8 +23,10 @@ public:
   ModelManager(const ModelManager &) = delete;
   ModelManager &operator=(const ModelManager &) = delete;
 
-  // Loads an OBJ file and returns its unique ID. Returns cached ID if already
-  // loaded.
+  // Loads a model file and returns its unique ID. Returns cached ID if already
+  // loaded. A folder is a Megascans asset (Megascans.h), "folder#B" its
+  // second variant: its LOD files stacked into one mesh, each LOD a range of
+  // its vertices, its material from the folder's maps.
   int loadModel(const std::string &modelFile, const VulkanDevice &device,
                 TextureManager &textureManager,
                 DescriptorManager &descriptorManager);
@@ -64,6 +67,9 @@ public:
   std::optional<Bounds> localBounds(int modelId);
 
 private:
+  int loadMegascans(const std::string &key, const std::filesystem::path &folder, int variant,
+                    const VulkanDevice &device, TextureManager &textureManager,
+                    DescriptorManager &descriptorManager);
   std::vector<MeshModel> models;
   std::unordered_map<std::string, int> modelMap;
   std::vector<std::shared_ptr<const PhysicsMeshParts>> collisionCache;

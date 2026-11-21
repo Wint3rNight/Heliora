@@ -124,3 +124,32 @@ TEST(plane_faces_up) {
   for (const Vertex &v : plane.vertices)
     CHECK(v.normal == glm::vec3(0.0f, 1.0f, 0.0f));
 }
+
+TEST(a_pine_stands_on_its_base_as_tall_and_wide_as_asked_its_faces_outward) {
+  PineDesc d;
+  d.height = 18.0f;
+  d.crownRadius = 2.6f;
+  const MeshData m = makePine(d);
+  CHECK(!m.vertices.empty() && m.indices.size() % 3 == 0);
+  glm::vec3 lo(1e9f), hi(-1e9f);
+  for (const Vertex &v : m.vertices) {
+    lo = glm::min(lo, v.pos);
+    hi = glm::max(hi, v.pos);
+    CHECK_NEAR(glm::length(v.normal), 1.0, 1e-3);
+  }
+  CHECK_NEAR(lo.y, 0.0, 1e-4);
+  CHECK_NEAR(hi.y, 18.0, 0.05);
+  CHECK(hi.x <= 2.6f + 1e-3f && hi.x > 2.0f);
+  // Cheap enough to scatter by the thousand.
+  CHECK(m.indices.size() / 3 < 300);
+  // Every face points away from the trunk's line or down from a tier's
+  // underside, never in.
+  for (size_t i = 0; i < m.indices.size(); i += 3) {
+    const glm::vec3 a = m.vertices[m.indices[i]].pos, b = m.vertices[m.indices[i + 1]].pos,
+                    c = m.vertices[m.indices[i + 2]].pos;
+    const glm::vec3 face = glm::cross(b - a, c - a);
+    const glm::vec3 centre = (a + b + c) / 3.0f;
+    const glm::vec3 out(centre.x, 0.0f, centre.z);
+    CHECK(glm::dot(face, out) > -1e-5f || face.y < 0.0f);
+  }
+}

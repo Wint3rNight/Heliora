@@ -1,0 +1,936 @@
+# The ruined keep (step F5): a stone keep in ruins on a hill in a pine
+# forest at night, in the middle of nowhere. The ground is generated: a hill
+# raised under the keep, rolling ground round it rising to ridges past
+# 170 m, a track winding up through the forest to the gate. The walls are
+# breakable, in scanned stone (Megascans); arches, stairs, rubble, cliffs and
+# props are Megascans scans; the floor is blended forest floor, moss, rock
+# and mud with grass and ferns on it.
+
+name = Ruined keep
+environment = Resources/HDRIs/qwantani_moon_noon_puresky_2k.hdr
+# A moonlit sky is photographed as bright as day; turned down to night.
+sky_brightness = 0.06
+draw_distance = 700
+
+[camera]
+position = 0 14 -60
+yaw = 90
+pitch = -9
+speed = 15
+
+# Moonlight: dim and cool, from high up.
+[sun]
+direction = -0.35 -0.8 0.48
+color = 0.62 0.72 1
+intensity = 0.4
+
+# Night mist, dark blue.
+[fog]
+density = 0.008
+falloff = 0.06
+max = 0.9
+color = 0.018 0.024 0.04
+
+# The ground: 1 km square at 2 m. The hilltop is 52 x 44 m, flat, 9 m up,
+# its slopes running down over 40 m; the track climbs from the south.
+[terrain]
+size = 1024
+samples = 513
+seed = 11
+hills = 5 160
+bowl = 170 220 50
+pad = 0 0 26 22 9 40
+road = 5 : 0 -20, 0 -27, 9 -48, -6 -80, 12 -120, -10 -180, 6 -260, 0 -520
+play_radius = 160
+
+# Pines, off the hill's top and the track, half as many past 260 m.
+[forest]
+seed = 5
+spacing = 5
+reach = 480
+thin_from = 260
+clearing = 14
+height = 14 26
+
+# Grass in patches over the forest floor.
+[foliage]
+path = Resources/Models/Megascans/grass_clumps_rbdoo
+spacing = 0.9
+reach = 150
+patchiness = 0.35
+scale = 0.9 1.5
+draw_distance = 45
+shadow_distance = 15
+
+[foliage]
+path = Resources/Models/Megascans/wheat_grass_tdcrdbur
+seed = 4
+spacing = 1.6
+reach = 150
+patchiness = 0.6
+scale = 0.8 1.3
+draw_distance = 45
+shadow_distance = 15
+
+# Ferns under the trees.
+[foliage]
+path = Resources/Models/Megascans/lady_fern_wdvlditia
+seed = 6
+spacing = 2.4
+reach = 150
+patchiness = 0.5
+scale = 0.8 1.3
+draw_distance = 70
+shadow_distance = 25
+
+[foliage]
+path = Resources/Models/Megascans/boston_fern_rhdrc
+seed = 8
+spacing = 3.2
+reach = 150
+patchiness = 0.65
+scale = 0.7 1.1
+draw_distance = 60
+shadow_distance = 20
+
+# Fallen trees, stumps and a dead tree here and there in the forest.
+[foliage]
+path = Resources/Models/Megascans/fallen_pine_tree_rfgxx
+seed = 9
+spacing = 14
+reach = 150
+clearing = 4
+patchiness = 0.3
+scale = 0.9 1.3
+draw_distance = 120
+shadow_distance = 40
+lod_distances = 20 60
+
+[foliage]
+path = Resources/Models/Megascans/mossy_tree_stump_qdyf7
+seed = 10
+spacing = 12
+reach = 150
+clearing = 3
+patchiness = 0.3
+scale = 0.8 1.2
+draw_distance = 100
+shadow_distance = 40
+lod_distances = 20 60
+
+[foliage]
+path = Resources/Models/Megascans/mossy_tree_qbtt7
+seed = 11
+spacing = 22
+reach = 150
+clearing = 4
+patchiness = 0.4
+draw_distance = 120
+shadow_distance = 40
+lod_distances = 20 60
+
+[foliage]
+path = Resources/Models/Megascans/dead_tree_qletl
+seed = 12
+spacing = 30
+reach = 150
+clearing = 6
+patchiness = 0.3
+scale = 1.2 1.8
+draw_distance = 150
+shadow_distance = 60
+lod_distances = 25 80
+
+# The player starts on the track at the forest's edge, looking up at the
+# keep.
+[player]
+position = -6 0 -80
+yaw = 170
+
+# The curtain wall, south side, either side of the gate: scanned stone,
+# breakable, its top ruined to uneven heights
+[model]
+shape = box
+size = 4.00 4.47 1.20
+position = -17.00 11.24 -16.00
+texture = Resources/Textures/stone_wall_tfkeeivg
+body = static
+material = stone
+break = 10
+break_seed = 201
+break_strength = 450
+
+[model]
+shape = box
+size = 4.00 3.95 1.20
+position = -13.00 10.98 -16.00
+texture = Resources/Textures/stone_wall_tfkeeivg
+body = static
+material = stone
+break = 10
+break_seed = 202
+break_strength = 450
+
+[model]
+shape = box
+size = 4.00 5.45 1.20
+position = -9.00 11.73 -16.00
+texture = Resources/Textures/stone_wall_tfkeeivg
+body = static
+material = stone
+break = 10
+break_seed = 203
+break_strength = 450
+
+[model]
+shape = box
+size = 4.00 3.72 1.20
+position = -5.00 10.86 -16.00
+texture = Resources/Textures/stone_wall_tfkeeivg
+body = static
+material = stone
+break = 10
+break_seed = 204
+break_strength = 450
+
+[model]
+shape = box
+size = 0.50 5.11 1.20
+position = -2.75 11.55 -16.00
+texture = Resources/Textures/stone_wall_tfkeeivg
+body = static
+material = stone
+break = 10
+break_seed = 205
+break_strength = 450
+
+[model]
+shape = box
+size = 4.00 4.60 1.20
+position = 4.50 11.30 -16.00
+texture = Resources/Textures/stone_wall_tfkeeivg
+body = static
+material = stone
+break = 10
+break_seed = 206
+break_strength = 450
+
+[model]
+shape = box
+size = 4.00 3.67 1.20
+position = 8.50 10.84 -16.00
+texture = Resources/Textures/stone_wall_tfkeeivg
+body = static
+material = stone
+break = 10
+break_seed = 207
+break_strength = 450
+
+[model]
+shape = box
+size = 4.00 5.02 1.20
+position = 12.50 11.51 -16.00
+texture = Resources/Textures/stone_wall_tfkeeivg
+body = static
+material = stone
+break = 10
+break_seed = 208
+break_strength = 450
+
+[model]
+shape = box
+size = 4.00 3.61 1.20
+position = 16.50 10.81 -16.00
+texture = Resources/Textures/stone_wall_tfkeeivg
+body = static
+material = stone
+break = 10
+break_seed = 209
+break_strength = 450
+
+[model]
+shape = box
+size = 0.50 4.80 1.20
+position = 18.75 11.40 -16.00
+texture = Resources/Textures/stone_wall_tfkeeivg
+body = static
+material = stone
+break = 10
+break_seed = 210
+break_strength = 450
+
+# The curtain wall, north side
+[model]
+shape = box
+size = 4.00 4.17 1.20
+position = -17.00 11.09 16.00
+texture = Resources/Textures/stone_wall_tfkeeivg
+body = static
+material = stone
+break = 10
+break_seed = 211
+break_strength = 450
+
+[model]
+shape = box
+size = 4.00 4.23 1.20
+position = -13.00 11.11 16.00
+texture = Resources/Textures/stone_wall_tfkeeivg
+body = static
+material = stone
+break = 10
+break_seed = 212
+break_strength = 450
+
+[model]
+shape = box
+size = 4.00 5.06 1.20
+position = -9.00 11.53 16.00
+texture = Resources/Textures/stone_wall_tfkeeivg
+body = static
+material = stone
+break = 10
+break_seed = 213
+break_strength = 450
+
+[model]
+shape = box
+size = 4.00 6.07 1.20
+position = -5.00 12.03 16.00
+texture = Resources/Textures/stone_wall_tfkeeivg
+body = static
+material = stone
+break = 10
+break_seed = 214
+break_strength = 450
+
+[model]
+shape = box
+size = 4.00 4.31 1.20
+position = -1.00 11.15 16.00
+texture = Resources/Textures/stone_wall_tfkeeivg
+body = static
+material = stone
+break = 10
+break_seed = 215
+break_strength = 450
+
+[model]
+shape = box
+size = 4.00 4.56 1.20
+position = 3.00 11.28 16.00
+texture = Resources/Textures/stone_wall_tfkeeivg
+body = static
+material = stone
+break = 10
+break_seed = 216
+break_strength = 450
+
+[model]
+shape = box
+size = 4.00 5.57 1.20
+position = 7.00 11.78 16.00
+texture = Resources/Textures/stone_wall_tfkeeivg
+body = static
+material = stone
+break = 10
+break_seed = 217
+break_strength = 450
+
+[model]
+shape = box
+size = 4.00 6.37 1.20
+position = 11.00 12.18 16.00
+texture = Resources/Textures/stone_wall_tfkeeivg
+body = static
+material = stone
+break = 10
+break_seed = 218
+break_strength = 450
+
+[model]
+shape = box
+size = 4.00 5.44 1.20
+position = 15.00 11.72 16.00
+texture = Resources/Textures/stone_wall_tfkeeivg
+body = static
+material = stone
+break = 10
+break_seed = 219
+break_strength = 450
+
+[model]
+shape = box
+size = 2.00 4.99 1.20
+position = 18.00 11.50 16.00
+texture = Resources/Textures/stone_wall_tfkeeivg
+body = static
+material = stone
+break = 10
+break_seed = 220
+break_strength = 450
+
+# The curtain wall, west side, with a breach where it fell
+[model]
+shape = box
+size = 1.20 5.93 4.00
+position = -19.00 11.96 -13.40
+texture = Resources/Textures/stone_wall_tfkeeivg
+body = static
+material = stone
+break = 10
+break_seed = 221
+break_strength = 450
+
+[model]
+shape = box
+size = 1.20 3.14 4.00
+position = -19.00 10.57 -9.40
+texture = Resources/Textures/stone_wall_tfkeeivg
+body = static
+material = stone
+break = 10
+break_seed = 222
+break_strength = 450
+
+[model]
+shape = box
+size = 1.20 5.58 4.00
+position = -19.00 11.79 -5.40
+texture = Resources/Textures/stone_wall_tfkeeivg
+body = static
+material = stone
+break = 10
+break_seed = 223
+break_strength = 450
+
+[model]
+shape = box
+size = 1.20 3.87 0.40
+position = -19.00 10.93 -3.20
+texture = Resources/Textures/stone_wall_tfkeeivg
+body = static
+material = stone
+break = 10
+break_seed = 224
+break_strength = 450
+
+[model]
+shape = box
+size = 1.20 3.43 4.00
+position = -19.00 10.72 5.50
+texture = Resources/Textures/stone_wall_tfkeeivg
+body = static
+material = stone
+break = 10
+break_seed = 225
+break_strength = 450
+
+[model]
+shape = box
+size = 1.20 3.35 4.00
+position = -19.00 10.68 9.50
+texture = Resources/Textures/stone_wall_tfkeeivg
+body = static
+material = stone
+break = 10
+break_seed = 226
+break_strength = 450
+
+[model]
+shape = box
+size = 1.20 3.93 3.90
+position = -19.00 10.96 13.45
+texture = Resources/Textures/stone_wall_tfkeeivg
+body = static
+material = stone
+break = 10
+break_seed = 227
+break_strength = 450
+
+# The curtain wall, east side
+[model]
+shape = box
+size = 1.20 6.04 4.00
+position = 19.00 12.02 -13.40
+texture = Resources/Textures/stone_wall_tfkeeivg
+body = static
+material = stone
+break = 10
+break_seed = 228
+break_strength = 450
+
+[model]
+shape = box
+size = 1.20 4.45 4.00
+position = 19.00 11.23 -9.40
+texture = Resources/Textures/stone_wall_tfkeeivg
+body = static
+material = stone
+break = 10
+break_seed = 229
+break_strength = 450
+
+[model]
+shape = box
+size = 1.20 5.45 4.00
+position = 19.00 11.73 -5.40
+texture = Resources/Textures/stone_wall_tfkeeivg
+body = static
+material = stone
+break = 10
+break_seed = 230
+break_strength = 450
+
+[model]
+shape = box
+size = 1.20 5.60 4.00
+position = 19.00 11.80 -1.40
+texture = Resources/Textures/stone_wall_tfkeeivg
+body = static
+material = stone
+break = 10
+break_seed = 231
+break_strength = 450
+
+[model]
+shape = box
+size = 1.20 4.93 4.00
+position = 19.00 11.47 2.60
+texture = Resources/Textures/stone_wall_tfkeeivg
+body = static
+material = stone
+break = 10
+break_seed = 232
+break_strength = 450
+
+[model]
+shape = box
+size = 1.20 5.37 4.00
+position = 19.00 11.68 6.60
+texture = Resources/Textures/stone_wall_tfkeeivg
+body = static
+material = stone
+break = 10
+break_seed = 233
+break_strength = 450
+
+[model]
+shape = box
+size = 1.20 4.16 4.00
+position = 19.00 11.08 10.60
+texture = Resources/Textures/stone_wall_tfkeeivg
+body = static
+material = stone
+break = 10
+break_seed = 234
+break_strength = 450
+
+[model]
+shape = box
+size = 1.20 4.15 2.80
+position = 19.00 11.07 14.00
+texture = Resources/Textures/stone_wall_tfkeeivg
+body = static
+material = stone
+break = 10
+break_seed = 235
+break_strength = 450
+
+# The gatehouse's west tower
+[model]
+shape = box
+size = 3.50 8.00 4.00
+position = -4.25 13.00 -16.00
+texture = Resources/Textures/stone_wall_tfkeeivg
+body = static
+material = stone
+break = 14
+break_seed = 236
+break_strength = 450
+
+[model]
+shape = box
+size = 3.50 8.00 4.00
+position = 4.25 13.00 -16.00
+texture = Resources/Textures/stone_wall_tfkeeivg
+body = static
+material = stone
+break = 14
+break_seed = 237
+break_strength = 450
+
+[model]
+shape = box
+size = 5.00 1.20 1.40
+position = 0.00 15.00 -16.00
+texture = Resources/Textures/stone_wall_tfkeeivg
+body = static
+material = stone
+break = 6
+break_seed = 238
+break_strength = 450
+
+# The tower: 8 x 8 m, 13 m tall, its doorway facing the courtyard;
+# the captive is held inside
+[model]
+shape = box
+size = 8.00 13.00 1.20
+position = 13.00 15.50 6.60
+texture = Resources/Textures/stone_wall_tfkeeivg
+body = static
+material = stone
+break = 14
+break_seed = 239
+break_strength = 600
+
+[model]
+shape = box
+size = 8.00 13.00 1.20
+position = 13.00 15.50 13.40
+texture = Resources/Textures/stone_wall_tfkeeivg
+body = static
+material = stone
+break = 14
+break_seed = 240
+break_strength = 600
+
+[model]
+shape = box
+size = 1.20 13.00 5.60
+position = 16.40 15.50 10.00
+texture = Resources/Textures/stone_wall_tfkeeivg
+body = static
+material = stone
+break = 14
+break_seed = 241
+break_strength = 600
+
+[model]
+shape = box
+size = 1.20 13.00 2.00
+position = 9.60 15.50 8.20
+texture = Resources/Textures/stone_wall_tfkeeivg
+body = static
+material = stone
+break = 10
+break_seed = 242
+break_strength = 600
+
+[model]
+shape = box
+size = 1.20 13.00 2.00
+position = 9.60 15.50 11.80
+texture = Resources/Textures/stone_wall_tfkeeivg
+body = static
+material = stone
+break = 10
+break_seed = 243
+break_strength = 600
+
+[model]
+shape = box
+size = 1.20 10.40 1.60
+position = 9.60 16.80 10.00
+texture = Resources/Textures/stone_wall_tfkeeivg
+body = static
+material = stone
+break = 6
+break_seed = 244
+break_strength = 600
+
+# The tower's upper floor, planks on beams
+[model]
+shape = box
+size = 5.60 0.25 5.60
+position = 13.00 15.00 10.00
+texture = Resources/Textures/wood_planks_throbglfw
+body = static
+material = wood
+break = 6
+break_seed = 245
+break_strength = 150
+
+# The hall, roofless: its south wall, with a wide doorway
+[model]
+shape = box
+size = 4.00 3.37 1.20
+position = -12.00 10.69 5.00
+texture = Resources/Textures/stone_wall_tfkeeivg
+body = static
+material = stone
+break = 10
+break_seed = 246
+break_strength = 450
+
+[model]
+shape = box
+size = 2.80 4.22 1.20
+position = -8.60 11.11 5.00
+texture = Resources/Textures/stone_wall_tfkeeivg
+body = static
+material = stone
+break = 10
+break_seed = 247
+break_strength = 450
+
+[model]
+shape = box
+size = 4.00 3.77 1.20
+position = -2.80 10.88 5.00
+texture = Resources/Textures/stone_wall_tfkeeivg
+body = static
+material = stone
+break = 10
+break_seed = 248
+break_strength = 450
+
+[model]
+shape = box
+size = 2.80 3.57 1.20
+position = 0.60 10.78 5.00
+texture = Resources/Textures/stone_wall_tfkeeivg
+body = static
+material = stone
+break = 10
+break_seed = 249
+break_strength = 450
+
+[model]
+shape = box
+size = 1.20 4.05 4.00
+position = -14.00 11.03 7.60
+texture = Resources/Textures/stone_wall_tfkeeivg
+body = static
+material = stone
+break = 10
+break_seed = 250
+break_strength = 450
+
+[model]
+shape = box
+size = 1.20 3.82 3.20
+position = -14.00 10.91 11.20
+texture = Resources/Textures/stone_wall_tfkeeivg
+body = static
+material = stone
+break = 10
+break_seed = 251
+break_strength = 450
+
+# Its roof beams, what's left of them
+[model]
+shape = box
+size = 0.35 0.35 8.60
+position = -11.00 13.10 9.50
+texture = Resources/Textures/wood_planks_throbglfw
+body = static
+material = wood
+break = 3
+break_seed = 252
+break_strength = 150
+
+[model]
+shape = box
+size = 0.35 0.35 8.60
+position = -6.00 13.10 9.50
+texture = Resources/Textures/wood_planks_throbglfw
+body = static
+material = wood
+break = 3
+break_seed = 253
+break_strength = 150
+
+[model]
+shape = box
+size = 0.35 0.35 8.60
+position = -1.00 13.10 9.50
+texture = Resources/Textures/wood_planks_throbglfw
+body = static
+material = wood
+break = 3
+break_seed = 254
+break_strength = 150
+
+# The courtyard's cobbles, a little above the hilltop
+[model]
+shape = plane
+size = 37 1 31
+position = 0 9.03 0
+texture = Resources/Textures/cobblestone_floor_thsnbf3k
+
+# Braziers by the gate and the hall
+[model]
+path = Resources/Models/Megascans/historic_medieval_farm_stand_brazier_zkwjcb2
+position = -1.80 9.00 -13.50
+
+[model]
+path = Resources/Models/Megascans/historic_medieval_farm_stand_brazier_zkwjcb2
+position = 1.80 9.00 -13.50
+
+[model]
+path = Resources/Models/Megascans/historic_medieval_farm_stand_brazier_zkwjcb2
+position = -6.00 9.00 3.80
+
+# A torch on the tower by its door
+[model]
+path = Resources/Models/Megascans/historic_medieval_library_torch_metal_rusty_02_xiwobdo
+position = 8.70 11.20 8.40
+rotation = 0 90 0
+
+# The tower's old door, standing open
+[model]
+path = Resources/Models/Megascans/old_wooden_door_uflvddofa
+position = 8.80 9.00 11.40
+rotation = 0 60 0
+
+# The captive's chains, inside the tower
+[model]
+path = Resources/Models/Megascans/chain_link_udejbeyiw
+position = 15.50 10.40 10.00
+scale = 6
+
+# Sacks and firewood by the hall
+[model]
+path = Resources/Models/Megascans/historic_medieval_farm_sack_burlap_02_xiwoaii
+position = -12.50 9.00 3.60
+
+[model]
+path = Resources/Models/Megascans/historic_medieval_farm_sack_burlap_02_xiwoaii
+position = -13.10 9.00 3.00
+rotation = 0 40 0
+
+[model]
+path = Resources/Models/Megascans/firewood_tiukbj3qx
+position = -10.80 9.00 3.40
+scale = 4
+
+[model]
+path = Resources/Models/Megascans/burnt_firewood_ti2laacqx
+position = -6.00 9.62 3.80
+scale = 2.5
+
+# A shield and an axe left by the gate
+[model]
+path = Resources/Models/Megascans/historic_medieval_armor_shield_leather_round_01_xiwkcgf
+position = 3.60 9.35 -13.20
+rotation = 0 20 0
+
+[model]
+path = Resources/Models/Megascans/historic_medieval_weapon_axe_wood_short_01_xixhfckmw
+position = 3.00 9.03 -12.60
+rotation = 0 70 0
+
+# Rubble where the west wall fell
+[model]
+path = Resources/Models/Megascans/cement_rubble_rinet
+position = -17.50 9.00 0.00
+rotation = 0 30 0
+scale = 2
+
+[model]
+path = Resources/Models/Megascans/cement_rubble_rkcty
+position = -20.60 -0.20 1.50
+rotation = 0 110 0
+scale = 2.2
+on_ground = true
+
+# Fallen sections of wall in the courtyard
+[model]
+path = Resources/Models/Megascans/castle_wall_sebgb
+position = -14.00 9.00 -8.00
+rotation = 0 25 0
+
+[model]
+path = Resources/Models/Megascans/castle_wall_scuhi
+position = 8.00 9.00 -9.00
+rotation = 0 -15 0
+
+# Steps up to the hall's doorway
+[model]
+path = Resources/Models/Megascans/castle_stairs_sevum
+position = -6.00 9.00 3.80
+
+# A ruined chapel arch in the courtyard
+[model]
+path = Resources/Models/Megascans/mossy_chapel_arch_sboft
+position = 5.00 9.00 1.00
+rotation = 0 80 0
+
+# Broken church arches against the north wall
+[model]
+path = Resources/Models/Megascans/historic_medieval_churchruin_arch_stone_modular_02_ygnidfjiy
+position = -1.00 9.00 14.60
+
+[model]
+path = Resources/Models/Megascans/historic_medieval_churchruin_arch_stone_modular_04_xjtwcef
+position = 10.00 9.00 -14.60
+
+# Worn floor slabs by the tower
+[model]
+path = Resources/Models/Megascans/castle_floor_structure_sgmgu
+position = 9.50 9.02 4.00
+rotation = 0 10 0
+
+[model]
+path = Resources/Models/Megascans/castle_stone_structure_sgmgm
+position = -15.00 9.02 12.00
+rotation = 0 35 0
+
+# Rock outcrops on the hill's slopes
+[model]
+path = Resources/Models/Megascans/sharp_cliff_rcygn
+position = 26.00 -1.50 -10.00
+rotation = 0 70 0
+on_ground = true
+
+[model]
+path = Resources/Models/Megascans/quarry_cliff_uchoab3fa
+position = -28.00 -1.00 14.00
+rotation = 0 200 0
+on_ground = true
+
+[model]
+path = Resources/Models/Megascans/beach_cliff_wdqiedw
+position = 6.00 -1.00 34.00
+rotation = 0 10 0
+on_ground = true
+
+# An old dry-stone field wall below the keep
+[model]
+path = Resources/Models/Megascans/japanese_stone_wall_ud0sdajfa
+position = -14.00 -0.10 -32.00
+rotation = 0 12 0
+on_ground = true
+
+[model]
+path = Resources/Models/Megascans/japanese_stone_wall_ud0sdajfa
+position = -18.30 -0.10 -33.20
+rotation = 0 18 0
+on_ground = true
+
+# Mossy stones by the track
+[model]
+path = Resources/Models/Megascans/mossy_stone_sdafk
+position = 4.50 -0.15 -42.00
+rotation = 0 40 0
+on_ground = true
+
+[model]
+path = Resources/Models/Megascans/mossy_stone_sdafk
+position = -5.50 -0.20 -55.00
+rotation = 0 130 0
+scale = 1.4
+on_ground = true
+
+[model]
+path = Resources/Models/Megascans/roman_stone_ruins_tkvuccwfa
+position = -3.00 -0.10 -30.00
+rotation = 0 60 0
+on_ground = true
+
+[model]
+path = Resources/Models/Megascans/japanese_park_stone_stairs_ve2fbbb
+position = 0.00 -0.30 -24.60
+rotation = 0 180 0
+on_ground = true

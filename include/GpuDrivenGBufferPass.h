@@ -92,7 +92,8 @@ public:
   bool addInstanced(const Mesh *mesh, int lod,
                     const std::vector<InstanceData> &instances,
                     const glm::uvec4 &texIdx0, const glm::uvec4 &texIdx1,
-                    glm::vec3 aabbMin, glm::vec3 aabbMax);
+                    glm::vec3 aabbMin, glm::vec3 aabbMax,
+                    VkCullModeFlags cullMode = VK_CULL_MODE_BACK_BIT);
   // hzbDepthMargin: how much smaller (reversed-Z) an object's nearest depth
   // must be than the farthest occluder's before it counts as hidden.
   void uploadRecords(uint32_t imageIndex, const glm::vec4 frustumPlanes[6],

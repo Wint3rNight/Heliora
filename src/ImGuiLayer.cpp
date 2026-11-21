@@ -2662,8 +2662,6 @@ void ImGuiLayer::drawCharacterTab(DebugUiContext &ui) {
     changed |= slider("Throw delay", &pw.throwDelay, 0.0f, 2.0f, "%.2f s");
     changed |= slider("Throw recover", &pw.throwRecover, 0.0f, 3.0f, "%.2f s");
     changed |= slider("Throw tumble", &pw.throwTumble, 0.0f, 20.0f, "%.1f rad/s");
-    changed |= slider("Regrab after", &pw.regrabSeconds, 0.0f, 10.0f, "%.1f s");
-    ImGui::SetItemTooltip("After a throw or a burst, before resting the crosshair on something grabs it (a press always does)");
     ImGui::SeparatorText("Tearing");
     changed |= slider("Tear pace", &pw.tearPace, 0.0f, 2.0f, "%.3f");
     ImGui::SetItemTooltip("Seconds per square root of its links' strength (N s)");
@@ -2685,8 +2683,6 @@ void ImGuiLayer::drawCharacterTab(DebugUiContext &ui) {
     ImGui::SeparatorText("Picking and revealing");
     changed |= slider("Pick angle", &pw.pickAngle, 0.1f, 45.0f, "%.1f\u00b0");
     changed |= slider("Pick reach", &pw.pickReach, 1.0f, 200.0f, "%.0f m");
-    changed |= slider("Pick dwell", &pw.pickDwell, 0.0f, 2.0f, "%.2f s");
-    ImGui::SetItemTooltip("Right mouse held, the crosshair resting on something this long grabs it");
     changed |= slider("Pulse speed", &pw.revealSpeed, 1.0f, 500.0f, "%.0f m/s");
     changed |= slider("Pulse reach", &pw.revealReach, 1.0f, 500.0f, "%.0f m");
     changed |= slider("Glow time", &pw.revealSeconds, 0.1f, 60.0f, "%.1f s");
@@ -3387,6 +3383,16 @@ void ImGuiLayer::buildFrame(DebugUiContext &ui) {
     return;
   ImGui_ImplVulkan_NewFrame();
   ImGui_ImplGlfw_NewFrame();
+  // While the game or the fly camera has the mouse (the cursor hidden and
+  // locked), the panels get none of it. GLFW keeps reporting a virtual
+  // cursor that drifts with every turn of the camera, and the backend
+  // passes it on (it stopped ignoring a locked cursor in 2023 and left it to
+  // the app), so an invisible cursor would hover the panels and click them.
+  ImGuiIO &io = ImGui::GetIO();
+  if (window && glfwGetInputMode(window, GLFW_CURSOR) == GLFW_CURSOR_DISABLED)
+    io.ConfigFlags |= ImGuiConfigFlags_NoMouse;
+  else
+    io.ConfigFlags &= ~ImGuiConfigFlags_NoMouse;
   ImGui::NewFrame();
   buildUi(ui);
   ImGui::Render();

@@ -955,7 +955,7 @@ bool GpuDrivenGBufferPass::addMesh(const Mesh *mesh, int lod,
 bool GpuDrivenGBufferPass::addInstanced(
     const Mesh *mesh, int lod, const std::vector<InstanceData> &instances,
     const glm::uvec4 &texIdx0, const glm::uvec4 &texIdx1, glm::vec3 aabbMin,
-    glm::vec3 aabbMax) {
+    glm::vec3 aabbMax, VkCullModeFlags cullMode) {
   const GeometryRange *range = findGeometry(mesh, lod);
   if (!range || instances.empty())
     return false;
@@ -970,7 +970,7 @@ bool GpuDrivenGBufferPass::addInstanced(
        glm::uvec4(static_cast<uint32_t>(instances.size()),
                   static_cast<uint32_t>(lod),
                   static_cast<uint32_t>(GBufferDrawKind::Instanced),
-                  static_cast<uint32_t>(VK_CULL_MODE_BACK_BIT))});
+                  static_cast<uint32_t>(cullMode))});
   return true;
 }
 

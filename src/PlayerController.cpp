@@ -54,7 +54,7 @@ CharacterInput PlayerController::decide() {
   input.aim = held.aim || (armed && hipFire > 0.0f) || throwing;
   input.aimYaw = yaw;
   input.jump = jumpWaiting && !rooted;
-  input.dodge = dodgeWaiting;
+  input.dodge = dodgeWaiting && !rooted; // committed to a blow: dropped, not kept
   jumpWaiting = dodgeWaiting = false; // this step took them
   return input;
 }

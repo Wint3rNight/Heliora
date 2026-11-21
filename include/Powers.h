@@ -58,11 +58,6 @@ struct PowerTuning {
   // Picking.
   float pickAngle = 4.0f;    // degrees off the crosshair
   float pickReach = 30.0f;   // m
-  float pickDwell = 0.15f;   // s on one target, right mouse held, to grab it
-  // s after a throw or a burst before the crosshair resting on something
-  // grabs it (what they sent flying passes the crosshair and lands where it
-  // points, broken into new things); a press still does.
-  float regrabSeconds = 2.0f;
   // Revealing.
   float revealSpeed = 25.0f; // m/s, the pulse going out
   float revealReach = 30.0f; // m
@@ -185,7 +180,7 @@ enum class GrabKind : uint8_t { Lift, Tear, Strain };
 // The player and the world, this frame.
 struct PowerInput {
   bool aim = false;  // right mouse held
-  bool cast = false;  // left mouse went down this frame
+  bool cast = false;  // left mouse went down this frame: grabs while aiming, throws what's held
   bool burst = false; // the burst's key (E) went down this frame
   bool reveal = false; // the reveal's key (Q) went down this frame
   int target = -1;   // what's under the crosshair and in sight, or -1
@@ -206,12 +201,11 @@ struct PowerEvents {
   bool refused = false;
 };
 
-// The powers' state machine: right mouse grabs what's under the crosshair
-// (as it goes down, or for something loose once the crosshair rests on it;
-// a structure or something too heavy takes a press), lets it go when
-// released; left mouse throws what's held; the burst's key blasts, aiming
-// or not, letting go of whatever's held. Each costs focus, and what can't
-// be paid for (or is cooling down) is refused.
+// The powers' state machine: right mouse aims; left mouse while aiming
+// grabs what's under the crosshair and, once it's held, throws it; letting
+// go of right mouse drops it. The burst's key blasts, aiming or not,
+// letting go of whatever's held. Each costs focus, and what can't be paid
+// for (or is cooling down) is refused.
 class PowerController {
 public:
   PowerEvents update(const PowerInput &input, float dt, const PowerTuning &t);
@@ -232,14 +226,8 @@ private:
   PowerState state_ = PowerState::Idle;
   float stateTime_ = 0.0f;
   int held_ = -1;
-  bool wasAiming = false;
-  int dwellTarget = -1;
-  float dwell = 0.0f;
   float cooldown = 0.0f; // s until the next burst
   float revealCool = 0.0f;
   Focus focus_;
   bool fired = false;    // this throw or burst has gone off
-  // s since the last throw let go or burst went off: what they sent flying
-  // passes the crosshair and lands where it points.
-  float sinceCast = 1e9f;
 };

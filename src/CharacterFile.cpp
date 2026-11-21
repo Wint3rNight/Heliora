@@ -23,7 +23,8 @@ constexpr std::array<const char *, static_cast<size_t>(ClipSlot::Count)>
                   "death_head",     "death_crouched", "throw",
                   "power_lift",     "power_hold",    "power_throw",
                   "power_burst",    "attack_1",      "attack_2",
-                  "attack_3",       "attack_heavy",  "block"};
+                  "attack_3",       "attack_heavy",  "block",
+                  "parry"};
 
 constexpr std::array<const char *, static_cast<size_t>(Stance::Count)> kStanceNames = {
     "unarmed", "pistol", "rifle", "pistol_carry", "rifle_carry"};
@@ -262,6 +263,8 @@ bool defaultLoop(ClipSlot slot) {
   case ClipSlot::Attack2:
   case ClipSlot::Attack3:
   case ClipSlot::AttackHeavy:
+  case ClipSlot::Block:
+  case ClipSlot::Parry:
   case ClipSlot::Jump:
   case ClipSlot::Land:
   case ClipSlot::LandHard:

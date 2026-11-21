@@ -38,7 +38,7 @@ TEST(fire_is_on_the_left_mouse) {
   const ControlBindings c;
   CHECK(bindingName(c[Action::Fire]) == "Left mouse");
   CHECK(std::string(actionName(Action::Fire)) == "fire");
-  CHECK(std::string(actionLabel(Action::Fire)).starts_with("Fire"));
+  CHECK(std::string(actionLabel(Action::Fire)).starts_with("Punch"));
 }
 
 TEST(every_action_has_its_own_name) {

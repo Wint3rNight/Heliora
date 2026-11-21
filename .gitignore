@@ -85,6 +85,12 @@ Resources/Characters/mixamo/
 
 # The Assets panel's cached thumbnails, drawn on first use.
 Resources/.thumbnails/
+# The scene open last time, to open it again (this machine's).
+Resources/.last_scene
+# Ground textures and the compound's night sky (Resources/Textures/CREDITS.md):
+# about 43 MB, CC0 from Poly Haven, fetched again from there.
+Resources/Textures/*/
+Resources/HDRIs/qwantani_moon_noon_puresky_2k.hdr
 .review-diffs
 .remember
 
@@ -98,3 +104,7 @@ Resources/Models/Weapons/
 Resources/Models/Vehicles/
 Resources/Models/Props/
 Resources/Models/Buildings/
+Resources/Models/Nature/
+# Megascans from Fab (free since 2026-11): the Fab Standard License forbids
+# sharing the raw files, so they stay on this machine.
+Resources/Models/Megascans/

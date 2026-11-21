@@ -59,3 +59,33 @@ textures: `modular_urban_apartments_facade`, `modular_factory_facade`,
 ## Already in git
 
 `boulder_01`: https://polyhaven.com/a/boulder_01, CC0.
+
+## Nature (`Nature/`)
+
+The forest floor's debris, from Poly Haven's pine forest collection
+(https://polyhaven.com/a/<folder>), CC0, glTF with 2k textures, fetched
+2026-11-21: `rock_moss_set_01`, `rock_moss_set_02`, `tree_stump_01`,
+`tree_stump_02`, `dead_tree_trunk`, `pine_roots`, `dry_branches_medium_01`,
+`fern_02`, `moss_01`. Scans of 6k to 163k triangles: simplified for the game
+on import.
+
+## Megascans (`Megascans/`)
+
+Quixel Megascans from Fab (https://www.fab.com/sellers/Quixel%20Megascans),
+free since November 2026, Fab Standard License (any engine; the raw files
+may not be shared, so the folder is gitignored). Downloaded as FBX at
+Medium quality (2K textures): Beach Cliff, Castle Stairs, Castle Wall, two
+Cement Rubble, Concrete Rubble Pile, Historic Medieval Armor Shield Leather
+Round 01, Historic Medieval Weapon Axe Wood Short 01, Historic Medieval
+Weapon Sword Gladius 01, Ice Cliff, Japanese Park Stone Stairs, Mossy Stone,
+Quarry Cliff, Roman Stone Ruins, Sharp Cliff; Bigleaf Hydrangea, Bolete
+Mushrooms, Boston Fern, Boxwood, Burnt Firewood, Chain Link, Dead Tree,
+Fallen Pine Tree, Fallen Tree, Fern, Firewood, Grass Clumps, two Historic
+Medieval Church Ruin arches, the Farm Sack and Brazier, the rusty Library
+Torch, two Industrial Brick Ruin pieces, Lady Fern, Mossy Chapel Arch, Mossy
+Tree, Mossy Tree Stump, Old Wooden Door, Ribbon Grass, two Rubber Bushes,
+Tundra Grass, two Urban Ruin brick walls, Wheat Grass, two Castle Stone
+Structures, Castle Floor Structure, a second Castle Wall, Japanese Stone
+Wall, Urban Street Cobblestone Granite. The surfaces (Stone Wall, Stone
+Surface, Wood Planks, Flaked Wood Planks, Asphalt Surface, Cobblestone Floor)
+are in `Resources/Textures/`, gitignored the same way.

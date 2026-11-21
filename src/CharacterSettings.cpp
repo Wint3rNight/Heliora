@@ -97,8 +97,6 @@ std::vector<SettingBinding> characterTuningBindings(CharacterTuning &c, Animator
       {kSection, "power_burst_cooldown", &c.powers.burstCooldown, 0, 30},
       {kSection, "power_pick_angle", &c.powers.pickAngle, 0.1, 45},
       {kSection, "power_pick_reach", &c.powers.pickReach, 1, 200},
-      {kSection, "power_pick_dwell", &c.powers.pickDwell, 0, 2},
-      {kSection, "power_regrab_time", &c.powers.regrabSeconds, 0, 10},
       {kSection, "power_reveal_speed", &c.powers.revealSpeed, 1, 500},
       {kSection, "power_reveal_reach", &c.powers.revealReach, 1, 500},
       {kSection, "power_reveal_time", &c.powers.revealSeconds, 0.1, 60},

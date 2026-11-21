@@ -328,6 +328,35 @@ void VulkanPipeline::createPipelines(VkDevice device, VkRenderPass gBufferPass,
                                 &shadowPipeline) != VK_SUCCESS)
     throw std::runtime_error("Failed to create shadow pipeline");
 
+  // The same for instanced groups (shadow_instanced.vert): each copy's
+  // transform comes from binding 1, per instance, like the G-buffer's
+  // instanced pipeline.
+  {
+    auto instVertCode = readFile("../Shaders/shadow_instanced.vert.spv");
+    VkShaderModule instVertMod = createShaderModule(device, instVertCode);
+    VkPipelineShaderStageCreateInfo instStages[2] = {shadowStages[0], shadowStages[1]};
+    instStages[0].module = instVertMod;
+    VkVertexInputBindingDescription instBindings[2] = {binding, {}};
+    instBindings[1].binding = 1;
+    instBindings[1].stride = sizeof(InstanceData);
+    instBindings[1].inputRate = VK_VERTEX_INPUT_RATE_INSTANCE;
+    VkVertexInputAttributeDescription instAttrs[6] = {shadowAttrs[0], shadowAttrs[1]};
+    for (uint32_t i = 0; i < 4; ++i)
+      instAttrs[2 + i] = {6 + i, 1, VK_FORMAT_R32G32B32A32_SFLOAT, i * 16};
+    VkPipelineVertexInputStateCreateInfo instVI = shadowVI;
+    instVI.vertexBindingDescriptionCount = 2;
+    instVI.pVertexBindingDescriptions = instBindings;
+    instVI.vertexAttributeDescriptionCount = 6;
+    instVI.pVertexAttributeDescriptions = instAttrs;
+    VkGraphicsPipelineCreateInfo instPCI = shadowPCI;
+    instPCI.pStages = instStages;
+    instPCI.pVertexInputState = &instVI;
+    if (vkCreateGraphicsPipelines(device, pipelineCache, 1, &instPCI, nullptr,
+                                  &shadowInstancedPipeline) != VK_SUCCESS)
+      throw std::runtime_error("Failed to create the instanced shadow pipeline");
+    vkDestroyShaderModule(device, instVertMod, nullptr);
+  }
+
   vkDestroyShaderModule(device, shadowVertMod, nullptr);
   vkDestroyShaderModule(device, shadowFragMod, nullptr);
 
@@ -656,6 +685,7 @@ void VulkanPipeline::cleanup(VkDevice device) {
   vkDestroyPipeline(device, litPipeline, nullptr);
   vkDestroyPipelineLayout(device, litPipelineLayout, nullptr);
   vkDestroyPipeline(device, shadowPipeline, nullptr);
+  vkDestroyPipeline(device, shadowInstancedPipeline, nullptr);
   vkDestroyPipelineLayout(device, shadowPipelineLayout, nullptr);
   vkDestroyPipeline(device, instancedPipeline, nullptr);
   vkDestroyPipelineLayout(device, instancedPipelineLayout, nullptr);

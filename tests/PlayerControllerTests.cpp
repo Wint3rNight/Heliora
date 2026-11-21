@@ -286,3 +286,21 @@ TEST(capture_scripts_press_the_powers) {
   CHECK(scriptedControls("lmb@5-9", 5).cast && scriptedControls("lmb@5-9", 5).fire);
   CHECK(!scriptedControls("lmb@5-9", 6).cast && scriptedControls("lmb@5-9", 6).fire);
 }
+
+TEST(rooted_it_neither_moves_nor_jumps_nor_dodges) {
+  Played p;
+  frames(p, PlayerControls{}, 30); // settled on the floor
+  p.player.setRooted(true);
+  PlayerControls go;
+  go.forward = true;
+  go.jump = true;
+  go.dodge = true;
+  p.player.control(go, kStep);
+  const CharacterInput in = p.player.decide();
+  CHECK(in.move == glm::vec3(0.0f) && !in.jump && !in.dodge);
+  // Let go of it, a fresh press goes.
+  p.player.setRooted(false);
+  p.player.control(go, kStep);
+  const CharacterInput free = p.player.decide();
+  CHECK(free.move != glm::vec3(0.0f) && free.jump && free.dodge);
+}

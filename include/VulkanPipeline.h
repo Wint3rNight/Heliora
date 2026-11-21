@@ -49,6 +49,8 @@ public:
   VkPipeline getSecondPipeline() const { return secondPipeline; }
   VkPipelineLayout getSecondLayout() const { return secondPipelineLayout; }
   VkPipeline getShadowPipeline() const { return shadowPipeline; }
+  // The same layout, for instanced groups (a transform per instance).
+  VkPipeline getShadowInstancedPipeline() const { return shadowInstancedPipeline; }
   VkPipelineLayout getShadowLayout() const { return shadowPipelineLayout; }
 
 private:
@@ -69,6 +71,7 @@ private:
   VkPipeline secondPipeline = VK_NULL_HANDLE;
   VkPipelineLayout secondPipelineLayout = VK_NULL_HANDLE;
   VkPipeline shadowPipeline = VK_NULL_HANDLE;
+  VkPipeline shadowInstancedPipeline = VK_NULL_HANDLE;
   VkPipelineLayout shadowPipelineLayout = VK_NULL_HANDLE;
 
   VkShaderModule createShaderModule(VkDevice device,

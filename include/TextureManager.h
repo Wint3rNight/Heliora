@@ -34,6 +34,18 @@ public:
                         const VulkanDevice &device,
                         DescriptorManager &descriptorManager);
 
+  // The same, its albedo's alpha taken from a separate grey opacity image:
+  // foliage cut out the way Megascans ships it (step F5). The merged image
+  // is cached under both names, so the next plant using the pair reuses it.
+  Material loadMaterialWithOpacity(const std::string &albedoFilename,
+                                   const std::string &opacityFilename,
+                                   const std::string &normalFilename,
+                                   const std::string &metallicFilename,
+                                   const std::string &roughnessFilename,
+                                   const std::string &aoFilename,
+                                   const VulkanDevice &device,
+                                   DescriptorManager &descriptorManager);
+
   // A material whose albedo is an image file's bytes in memory (a texture
   // embedded in a model file: PNG or JPEG), cached under key; the other maps
   // are the flat defaults. Without usable bytes the albedo is plain white.

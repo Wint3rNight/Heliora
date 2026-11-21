@@ -1084,20 +1084,78 @@ TEST(a_blow_plays_its_clip_on_the_whole_body_at_the_controllers_time) {
   CHECK_NEAR(hipsDegrees(a), 0.0, 0.5);
 }
 
-TEST(blocking_lays_the_block_on_the_upper_body_over_the_legs) {
+TEST(blocking_raises_the_guard_on_the_upper_body_and_holds_it_there) {
   const Skeleton s = rigWithSpine();
   AnimationLibrary l = fullLibrary();
-  CharacterClipData block = spineMarker(35, 2.0f);
-  block.loop = true;
-  put(l, ClipSlot::Block, block);
+  // The guard comes up over 0.4 s; looping, it would drop and come up again.
+  CharacterClipData guard = spineMarker(35, 0.4f);
+  guard.clip.tracks[2].rotations.front().value = glm::quat(1, 0, 0, 0);
+  guard.loop = true;
+  put(l, ClipSlot::Block, guard);
   CharacterAnimator a(s, l, 1.0f);
   AnimatorInput in = moving(0.0f);
   runFor(a, in, 0.5f);
   in.blocking = true;
-  runFor(a, in, 0.3f);
+  runFor(a, in, 0.1f);
+  CHECK(spineDegrees(a) > 2.0f && spineDegrees(a) < 25.0f); // on its way up
+  runFor(a, in, 1.05f); // held: up, and staying up
   CHECK_NEAR(spineDegrees(a), 35.0, 0.5);
   CHECK_NEAR(hipsDegrees(a), 0.0, 0.5);
   in.blocking = false;
   runFor(a, in, 0.3f);
   CHECK_NEAR(spineDegrees(a), 0.0, 0.5);
+}
+
+TEST(a_parry_plays_once_on_the_upper_body_and_gives_way_to_the_guard_if_held) {
+  const Skeleton s = rigWithSpine();
+  AnimationLibrary l = fullLibrary();
+  // The swat: up to 50 degrees by 0.2 s, held to 0.6 s, back down by 1 s.
+  CharacterClipData swat = spineMarker(50, 1.0f);
+  const glm::vec3 x(1, 0, 0);
+  const glm::quat up = glm::angleAxis(glm::radians(50.0f), x);
+  swat.clip.tracks[2].rotations = {
+      {0.0f, glm::quat(1, 0, 0, 0)}, {0.2f, up}, {0.6f, up}, {1.0f, glm::quat(1, 0, 0, 0)}};
+  put(l, ClipSlot::Parry, swat);
+  put(l, ClipSlot::Block, spineMarker(35, 0.4f));
+  CharacterAnimator a(s, l, 1.0f);
+  AnimatorInput in = moving(0.0f);
+  runFor(a, in, 0.5f);
+  // A tap: the swat plays through, then nothing.
+  for (float t = 0.0f; t < 0.4f; t += kDt) {
+    in.parry = t;
+    a.update(in, kDt);
+  }
+  CHECK_NEAR(spineDegrees(a), 50.0, 1.0);
+  CHECK_NEAR(hipsDegrees(a), 0.0, 0.5); // the legs keep the idle
+  for (float t = 0.4f; t < 1.2f; t += kDt) {
+    in.parry = t;
+    a.update(in, kDt);
+  }
+  in.parry = -1.0f;
+  a.update(in, kDt);
+  CHECK_NEAR(spineDegrees(a), 0.0, 0.5);
+  // Held: once the swat is up, it gives way to the guard, not back down.
+  CharacterAnimator b(s, l, 1.0f);
+  AnimatorInput held = moving(0.0f);
+  runFor(b, held, 0.5f);
+  held.blocking = true;
+  for (float t = 0.0f; t < 1.0f; t += kDt) {
+    held.parry = t;
+    b.update(held, kDt);
+  }
+  CHECK_NEAR(spineDegrees(b), 35.0, 0.5);
+}
+
+TEST(a_hit_flinches_the_torso_and_leaves_the_arms_as_they_were) {
+  const Skeleton s = rigWithSpine();
+  AnimationLibrary l = fullLibrary();
+  put(l, ClipSlot::Hit, armMarker(30, 60)); // the spine and the shoulder
+  CharacterAnimator a(s, l, 1.0f);
+  runFor(a, moving(0.0f), 0.5f);
+  AnimatorInput hit = moving(0.0f);
+  hit.hit = true;
+  a.update(hit, kDt);
+  runFor(a, moving(0.0f), 0.2f);
+  CHECK(spineDegrees(a) > 10.0f);
+  CHECK_NEAR(shoulderDegrees(a), 0.0, 0.5);
 }

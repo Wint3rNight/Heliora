@@ -96,6 +96,10 @@ bool allFinite(glm::vec3 v) {
 
 // The rules behind problemWith, which a [model] has to pass.
 std::optional<std::string> modelProblem(const SceneModelEntry &model) {
+  if (!model.texture.empty() && !model.shape)
+    return "'texture' is for a shape (a model file has its own textures)";
+  if (!(model.textureSize >= 0.0f) || !std::isfinite(model.textureSize))
+    return "'texture_size' must be 0 (the scan's own) or more";
   // The parser can't read inf or nan back, so a scene mustn't hold one. NaN
   // also fails every comparison below, so it would pass them all.
   const NodeTransform &t = model.transform;
@@ -244,6 +248,8 @@ std::optional<std::string> fogProblem(const SceneFog &fog) {
     return "'falloff' must be 0 or more";
   if (fog.max < 0.0f || fog.max > 1.0f)
     return "'max' must be between 0 and 1";
+  if (!(fog.color.r >= 0.0f && fog.color.g >= 0.0f && fog.color.b >= 0.0f))
+    return "'color' must be three numbers of 0 or more";
   return std::nullopt;
 }
 
@@ -336,6 +342,15 @@ bool parseModelKey(SceneModelEntry &model, const std::string &key,
   }
   else if (key == "break_strength")
     model.breakStrength = parseFloat(value, lineNumber);
+  else if (key == "on_ground") {
+    if (value != "true" && value != "false")
+      throw std::runtime_error("scene parse error, line " + std::to_string(lineNumber) +
+                               ": 'on_ground' is true or false");
+    model.onGround = value == "true";
+  } else if (key == "texture")
+    model.texture = value;
+  else if (key == "texture_size")
+    model.textureSize = parseFloat(value, lineNumber);
   else if (key == "glued") {
     if (value != "true" && value != "false")
       throw std::runtime_error("scene parse error, line " + std::to_string(lineNumber) +
@@ -368,7 +383,8 @@ bool parseModelKey(SceneModelEntry &model, const std::string &key,
 bool isModelDataKey(std::string_view key) {
   for (std::string_view data : {"path", "shape", "size", "radius", "height", "color", "body",
                                 "mass", "density", "collider", "material", "friction",
-                                "restitution", "break", "break_seed", "break_strength", "glued"})
+                                "restitution", "break", "break_seed", "break_strength", "glued",
+                                "texture", "texture_size"})
     if (key == data)
       return true;
   return false;
@@ -461,6 +477,8 @@ void writeModelKeys(std::string &out, const SceneModelEntry &model) {
     writeKey(out, "rotation", formatVec3(model.transform.rotationDeg));
   if (model.transform.scale != d.transform.scale)
     writeKey(out, "scale", formatFloat(model.transform.scale));
+  if (model.onGround)
+    writeKey(out, "on_ground", "true");
   if (keep("color", model.color != d.color))
     writeKey(out, "color", formatVec3(model.color));
   if (keep("body", model.body.has_value()) && model.body)
@@ -485,6 +503,10 @@ void writeModelKeys(std::string &out, const SceneModelEntry &model) {
     writeKey(out, "break_strength", formatFloat(*model.breakStrength));
   if (keep("glued", model.glued) && model.glued)
     writeKey(out, "glued", "true");
+  if (keep("texture", !model.texture.empty()) && !model.texture.empty())
+    writeKey(out, "texture", model.texture);
+  if (keep("texture_size", model.textureSize != 0.0f) && model.textureSize != 0.0f)
+    writeKey(out, "texture_size", formatFloat(model.textureSize));
   const NodeAnimation &a = model.animation;
   if (a.spinDegPerSec != d.animation.spinDegPerSec)
     writeKey(out, "spin", formatVec3(a.spinDegPerSec));
@@ -757,7 +779,7 @@ std::string lowered(std::string text) {
   return text;
 }
 
-enum class Section { Global, Camera, Sun, Fog, Player, Model, Grid, Ring, Character };
+enum class Section { Global, Camera, Sun, Fog, Terrain, Forest, Fence, Foliage, Player, Model, Grid, Ring, Character };
 
 // What the parser carries from line to line.
 struct SceneParser {
@@ -768,6 +790,10 @@ struct SceneParser {
   std::vector<int> characterLines; // and of each [character]
   int sunLine = 0;
   int fogLine = 0;
+  int terrainLine = 0;
+  int forestLine = 0;
+  std::vector<int> fenceLines;
+  std::vector<int> foliageLines;
   // Comment lines wait here for the section below them. The block at the
   // very top is the header instead, if a blank line or a key follows it.
   std::string pendingComment;
@@ -795,6 +821,26 @@ void openSection(SceneParser &p, const std::string &line, int lineNumber) {
     p.section = Section::Fog;
     scene.fog.info.comment = p.takeComment();
     p.fogLine = lineNumber;
+  } else if (name == "terrain") {
+    if (scene.terrain)
+      parseError(lineNumber, "only one [terrain] per scene");
+    p.section = Section::Terrain;
+    scene.terrain.emplace().info.comment = p.takeComment();
+    p.terrainLine = lineNumber;
+  } else if (name == "forest") {
+    if (scene.forest)
+      parseError(lineNumber, "only one [forest] per scene");
+    p.section = Section::Forest;
+    scene.forest.emplace().info.comment = p.takeComment();
+    p.forestLine = lineNumber;
+  } else if (name == "foliage") {
+    p.section = Section::Foliage;
+    scene.foliage.emplace_back().info.comment = p.takeComment();
+    p.foliageLines.push_back(lineNumber);
+  } else if (name == "fence") {
+    p.section = Section::Fence;
+    scene.fences.emplace_back().info.comment = p.takeComment();
+    p.fenceLines.push_back(lineNumber);
   } else if (name == "player") {
     if (scene.player)
       parseError(lineNumber, "only one [player] per scene");
@@ -838,7 +884,15 @@ void globalKey(SceneDescription &scene, const std::string &key,
     scene.environmentHdr = value;
   else if (key == "wind")
     scene.wind = threeNumbers(key, value, lineNumber);
-  else
+  else if (key == "draw_distance") {
+    scene.drawDistance = parseFloat(value, lineNumber);
+    if (scene.drawDistance != 0.0f && (scene.drawDistance < 10.0f || scene.drawDistance > 20000.0f))
+      parseError(lineNumber, "'draw_distance' is 10 to 20000 m, or 0 for the Render tab's");
+  } else if (key == "sky_brightness") {
+    scene.skyBrightness = parseFloat(value, lineNumber);
+    if (scene.skyBrightness < 0.0f || scene.skyBrightness > 100.0f)
+      parseError(lineNumber, "'sky_brightness' is 0 to 100 (1 as photographed)");
+  } else
     parseError(lineNumber, "unknown global key '" + key + "'");
 }
 
@@ -876,8 +930,158 @@ void fogKey(SceneFog &fog, const std::string &key, const std::string &value,
     fog.falloff = parseFloat(value, lineNumber);
   else if (key == "max")
     fog.max = parseFloat(value, lineNumber);
+  else if (key == "color")
+    fog.color = parseVec3(value, lineNumber);
   else
     parseError(lineNumber, "unknown fog key '" + key + "'");
+}
+
+// Exactly count numbers.
+std::vector<float> numbers(const std::string &key, const std::string &value, size_t count,
+                           const char *what, int lineNumber) {
+  std::istringstream in(value);
+  std::vector<float> out;
+  float x = 0.0f;
+  while (in >> x)
+    out.push_back(x);
+  in.clear();
+  std::string rest;
+  if (out.size() != count || (in >> rest) ||
+      !std::all_of(out.begin(), out.end(), [](float v) { return std::isfinite(v); }))
+    parseError(lineNumber, "'" + key + "' is " + what);
+  return out;
+}
+
+void terrainKey(SceneTerrain &terrain, const std::string &key, const std::string &value,
+                int lineNumber) {
+  TerrainDesc &t = terrain.desc;
+  if (key == "size") {
+    t.size = parseFloat(value, lineNumber);
+  } else if (key == "samples") {
+    t.samples = static_cast<int>(numbers(key, value, 1, "a whole number", lineNumber)[0]);
+  } else if (key == "seed") {
+    t.seed = static_cast<uint32_t>(numbers(key, value, 1, "a whole number", lineNumber)[0]);
+  } else if (key == "hills") {
+    const std::vector<float> v = numbers(key, value, 2, "two numbers: height width", lineNumber);
+    t.hills = v[0];
+    t.hillWidth = v[1];
+  } else if (key == "bowl") {
+    const std::vector<float> v =
+        numbers(key, value, 3, "three numbers: radius rise ridge_height", lineNumber);
+    t.bowlRadius = v[0];
+    t.ridgeWidth = v[1];
+    t.ridgeHeight = v[2];
+  } else if (key == "pad") {
+    const std::vector<float> v =
+        numbers(key, value, 6, "six numbers: x z half_x half_z height blend", lineNumber);
+    t.pads.push_back({glm::vec2(v[0], v[1]), glm::vec2(v[2], v[3]), v[4], v[5]});
+  } else if (key == "road") {
+    // "width : x z, x z, ..."
+    const size_t colon = value.find(':');
+    TerrainRoad road;
+    if (colon == std::string::npos)
+      parseError(lineNumber, "'road' is a width, a colon, then at least two points: 6 : 0 0, 10 50");
+    road.width = parseFloat(trim(value.substr(0, colon)), lineNumber);
+    std::istringstream points(value.substr(colon + 1));
+    std::string point;
+    while (std::getline(points, point, ','))
+      if (!trim(point).empty()) {
+        const std::vector<float> v = numbers(key, point, 2, "points of two numbers, x z", lineNumber);
+        road.points.emplace_back(v[0], v[1]);
+      }
+    if (road.points.size() < 2 || !(road.width > 0.0f))
+      parseError(lineNumber, "'road' is a width, a colon, then at least two points: 6 : 0 0, 10 50");
+    t.roads.push_back(std::move(road));
+  } else if (key == "play_radius") {
+    terrain.playRadius = parseFloat(value, lineNumber);
+  } else {
+    parseError(lineNumber, "unknown terrain key '" + key + "'");
+  }
+}
+
+void forestKey(SceneForest &scene, const std::string &key, const std::string &value,
+               int lineNumber) {
+  ForestDesc &forest = scene.desc;
+  if (key == "seed")
+    forest.seed = static_cast<uint32_t>(numbers(key, value, 1, "a whole number", lineNumber)[0]);
+  else if (key == "spacing")
+    forest.spacing = parseFloat(value, lineNumber);
+  else if (key == "reach")
+    forest.reach = parseFloat(value, lineNumber);
+  else if (key == "thin_from")
+    forest.thinFrom = parseFloat(value, lineNumber);
+  else if (key == "clearing")
+    forest.clearing = parseFloat(value, lineNumber);
+  else if (key == "height") {
+    const std::vector<float> v = numbers(key, value, 2, "two numbers: shortest tallest", lineNumber);
+    forest.height = glm::vec2(v[0], v[1]);
+  } else
+    parseError(lineNumber, "unknown forest key '" + key + "'");
+}
+
+// "x z, x z, ..."
+std::vector<glm::vec2> pointList(const std::string &key, const std::string &value, int lineNumber) {
+  std::vector<glm::vec2> points;
+  std::istringstream in(value);
+  std::string point;
+  while (std::getline(in, point, ','))
+    if (!trim(point).empty()) {
+      const std::vector<float> v = numbers(key, point, 2, "points of two numbers, x z", lineNumber);
+      points.emplace_back(v[0], v[1]);
+    }
+  return points;
+}
+
+void foliageKey(SceneFoliage &foliage, const std::string &key, const std::string &value,
+                int lineNumber) {
+  FoliageDesc &f = foliage.desc;
+  if (key == "path")
+    foliage.path = value;
+  else if (key == "seed")
+    f.seed = static_cast<uint32_t>(numbers(key, value, 1, "a whole number", lineNumber)[0]);
+  else if (key == "spacing")
+    f.spacing = parseFloat(value, lineNumber);
+  else if (key == "reach")
+    f.reach = parseFloat(value, lineNumber);
+  else if (key == "clearing")
+    f.clearing = parseFloat(value, lineNumber);
+  else if (key == "patchiness")
+    f.patchiness = parseFloat(value, lineNumber);
+  else if (key == "patch_size")
+    f.patchSize = parseFloat(value, lineNumber);
+  else if (key == "scale") {
+    const std::vector<float> v = numbers(key, value, 2, "two numbers: smallest largest", lineNumber);
+    f.scale = glm::vec2(v[0], v[1]);
+  } else if (key == "draw_distance")
+    foliage.drawDistance = parseFloat(value, lineNumber);
+  else if (key == "shadow_distance")
+    foliage.shadowDistance = parseFloat(value, lineNumber);
+  else if (key == "lod_distances") {
+    const std::vector<float> v = numbers(key, value, 2, "two numbers: full detail, middle", lineNumber);
+    foliage.lodDistances = glm::vec2(v[0], v[1]);
+  } else
+    parseError(lineNumber, "unknown foliage key '" + key + "'");
+}
+
+void fenceKey(SceneFence &fence, const std::string &key, const std::string &value,
+              int lineNumber) {
+  FenceDesc &f = fence.desc;
+  if (key == "points")
+    f.points = pointList(key, value, lineNumber);
+  else if (key == "closed") {
+    if (value != "true" && value != "false")
+      parseError(lineNumber, "'closed' is true or false");
+    f.closed = value == "true";
+  }
+  else if (key == "height")
+    f.height = parseFloat(value, lineNumber);
+  else if (key == "post_spacing")
+    f.postSpacing = parseFloat(value, lineNumber);
+  else if (key == "gate") {
+    const std::vector<float> v = numbers(key, value, 3, "three numbers: x z width", lineNumber);
+    f.gates.emplace_back(v[0], v[1], v[2]);
+  } else
+    parseError(lineNumber, "unknown fence key '" + key + "'");
 }
 
 void playerKey(ScenePlayerStart &player, const std::string &key,
@@ -985,6 +1189,18 @@ void applyKey(SceneParser &p, const std::string &key, const std::string &value,
   case Section::Fog:
     fogKey(scene.fog, key, value, lineNumber);
     break;
+  case Section::Terrain:
+    terrainKey(*scene.terrain, key, value, lineNumber);
+    break;
+  case Section::Forest:
+    forestKey(*scene.forest, key, value, lineNumber);
+    break;
+  case Section::Fence:
+    fenceKey(scene.fences.back(), key, value, lineNumber);
+    break;
+  case Section::Foliage:
+    foliageKey(scene.foliage.back(), key, value, lineNumber);
+    break;
   case Section::Player:
     playerKey(*scene.player, key, value, lineNumber);
     break;
@@ -1009,6 +1225,37 @@ void checkParsedScene(const SceneParser &p, const std::string &path) {
   const SceneDescription &scene = p.scene;
   checkSun(scene.sun, p.sunLine);
   checkFog(scene.fog, p.fogLine);
+  if (const SceneTerrain *t = scene.terrain ? &*scene.terrain : nullptr;
+      t && (t->desc.samples < 2 || t->desc.samples > 4097 || !(t->desc.size > 0.0f) ||
+            t->playRadius < 0.0f))
+    throw std::runtime_error("scene parse error, [terrain] at line " +
+                             std::to_string(p.terrainLine) +
+                             ": 'samples' is 2 to 4097, 'size' above 0, 'play_radius' 0 or more");
+  if (const ForestDesc *f = scene.forest ? &scene.forest->desc : nullptr;
+      f && (!(f->spacing > 0.5f) || f->reach < 0.0f || !(f->height.x > 0.0f) ||
+            f->height.y < f->height.x))
+    throw std::runtime_error("scene parse error, [forest] at line " +
+                             std::to_string(p.forestLine) +
+                             ": 'spacing' above 0.5 m, 'reach' 0 or more, heights above 0 and "
+                             "the tallest no shorter than the shortest");
+  for (size_t i = 0; i < scene.foliage.size(); ++i) {
+    const SceneFoliage &f = scene.foliage[i];
+    if (f.path.empty() || !(f.desc.spacing >= 0.2f) || f.desc.reach < 0.0f ||
+        !(f.desc.scale.x > 0.0f) || f.desc.scale.y < f.desc.scale.x || f.drawDistance < 0.0f ||
+        f.shadowDistance < 0.0f)
+      throw std::runtime_error("scene parse error, [foliage] at line " +
+                               std::to_string(p.foliageLines[i]) +
+                               ": it needs a 'path', 'spacing' of 0.2 m or more, 'reach' and "
+                               "the distances 0 or more, scales above 0 smallest first");
+  }
+  for (size_t i = 0; i < scene.fences.size(); ++i) {
+    const FenceDesc &f = scene.fences[i].desc;
+    if (f.points.size() < 2 || !(f.height > 0.0f) || !(f.postSpacing > 0.2f))
+      throw std::runtime_error("scene parse error, [fence] at line " +
+                               std::to_string(p.fenceLines[i]) +
+                               ": 'points' needs two or more, 'height' above 0, "
+                               "'post_spacing' above 0.2 m");
+  }
   for (size_t i = 0; i < scene.models.size(); ++i)
     if (const auto problem = problemWith(scene.models[i]))
       throw std::runtime_error("scene parse error, [model] at line " +
@@ -1110,6 +1357,15 @@ SceneDescription parse(std::istream &file, const std::string &path) {
   return std::move(p.scene);
 }
 
+int indexOfFile(const std::vector<SceneDescription> &scenes, std::string_view fileName) {
+  if (fileName.empty())
+    return -1;
+  for (int i = 0; i < static_cast<int>(scenes.size()); ++i)
+    if (std::filesystem::path(scenes[i].filePath).filename() == fileName)
+      return i;
+  return -1;
+}
+
 std::vector<SceneDescription> discover(const std::string &directory) {
   namespace fs = std::filesystem;
 
@@ -1156,6 +1412,10 @@ std::string write(const SceneDescription &scene) {
     writeKey(out, "environment", scene.environmentHdr);
   if (scene.wind != glm::vec3(0.0f))
     writeKey(out, "wind", formatVec3(scene.wind));
+  if (scene.drawDistance != 0.0f)
+    writeKey(out, "draw_distance", formatFloat(scene.drawDistance));
+  if (scene.skyBrightness != 1.0f)
+    writeKey(out, "sky_brightness", formatFloat(scene.skyBrightness));
 
   const SceneCameraPose &camera = scene.camera;
   const SceneCameraPose d;
@@ -1191,6 +1451,95 @@ std::string write(const SceneDescription &scene) {
       writeKey(out, "falloff", formatFloat(scene.fog.falloff));
     if (scene.fog.max != d.max)
       writeKey(out, "max", formatFloat(scene.fog.max));
+    if (scene.fog.color != d.color)
+      writeKey(out, "color", formatVec3(scene.fog.color));
+  }
+  if (scene.terrain) {
+    const SceneTerrain &st = *scene.terrain;
+    const TerrainDesc &t = st.desc, d;
+    writeHeader(out, st.info, "terrain");
+    if (t.size != d.size)
+      writeKey(out, "size", formatFloat(t.size));
+    if (t.samples != d.samples)
+      writeKey(out, "samples", std::to_string(t.samples));
+    if (t.seed != d.seed)
+      writeKey(out, "seed", std::to_string(t.seed));
+    if (t.hills != d.hills || t.hillWidth != d.hillWidth)
+      writeKey(out, "hills", formatFloat(t.hills) + " " + formatFloat(t.hillWidth));
+    if (t.bowlRadius != d.bowlRadius || t.ridgeWidth != d.ridgeWidth ||
+        t.ridgeHeight != d.ridgeHeight)
+      writeKey(out, "bowl", formatFloat(t.bowlRadius) + " " + formatFloat(t.ridgeWidth) + " " +
+                                formatFloat(t.ridgeHeight));
+    for (const TerrainPad &pad : t.pads)
+      writeKey(out, "pad", std::format("{} {} {} {} {} {}", pad.centre.x, pad.centre.y,
+                                       pad.halfSize.x, pad.halfSize.y, pad.height, pad.blend));
+    for (const TerrainRoad &road : t.roads) {
+      std::string line = formatFloat(road.width) + " :";
+      for (size_t i = 0; i < road.points.size(); ++i)
+        line += std::format("{} {} {}", i == 0 ? "" : ",", road.points[i].x, road.points[i].y);
+      writeKey(out, "road", line);
+    }
+    if (st.playRadius != 0.0f)
+      writeKey(out, "play_radius", formatFloat(st.playRadius));
+  }
+  if (scene.forest) {
+    const ForestDesc &f = scene.forest->desc, d;
+    writeHeader(out, scene.forest->info, "forest");
+    if (f.seed != d.seed)
+      writeKey(out, "seed", std::to_string(f.seed));
+    if (f.spacing != d.spacing)
+      writeKey(out, "spacing", formatFloat(f.spacing));
+    if (f.reach != d.reach)
+      writeKey(out, "reach", formatFloat(f.reach));
+    if (f.thinFrom != d.thinFrom)
+      writeKey(out, "thin_from", formatFloat(f.thinFrom));
+    if (f.clearing != d.clearing)
+      writeKey(out, "clearing", formatFloat(f.clearing));
+    if (f.height != d.height)
+      writeKey(out, "height", formatFloat(f.height.x) + " " + formatFloat(f.height.y));
+  }
+  for (const SceneFoliage &foliage : scene.foliage) {
+    const FoliageDesc &f = foliage.desc, d;
+    const SceneFoliage dd;
+    writeHeader(out, foliage.info, "foliage");
+    writeKey(out, "path", foliage.path);
+    if (f.seed != d.seed)
+      writeKey(out, "seed", std::to_string(f.seed));
+    if (f.spacing != d.spacing)
+      writeKey(out, "spacing", formatFloat(f.spacing));
+    if (f.reach != d.reach)
+      writeKey(out, "reach", formatFloat(f.reach));
+    if (f.clearing != d.clearing)
+      writeKey(out, "clearing", formatFloat(f.clearing));
+    if (f.patchiness != d.patchiness)
+      writeKey(out, "patchiness", formatFloat(f.patchiness));
+    if (f.patchSize != d.patchSize)
+      writeKey(out, "patch_size", formatFloat(f.patchSize));
+    if (f.scale != d.scale)
+      writeKey(out, "scale", formatFloat(f.scale.x) + " " + formatFloat(f.scale.y));
+    if (foliage.drawDistance != dd.drawDistance)
+      writeKey(out, "draw_distance", formatFloat(foliage.drawDistance));
+    if (foliage.shadowDistance != dd.shadowDistance)
+      writeKey(out, "shadow_distance", formatFloat(foliage.shadowDistance));
+    if (foliage.lodDistances != dd.lodDistances)
+      writeKey(out, "lod_distances",
+               formatFloat(foliage.lodDistances.x) + " " + formatFloat(foliage.lodDistances.y));
+  }
+  for (const SceneFence &fence : scene.fences) {
+    const FenceDesc &f = fence.desc, d;
+    writeHeader(out, fence.info, "fence");
+    std::string line;
+    for (size_t i = 0; i < f.points.size(); ++i)
+      line += std::format("{}{} {}", i == 0 ? "" : ", ", f.points[i].x, f.points[i].y);
+    writeKey(out, "points", line);
+    if (f.closed != d.closed)
+      writeKey(out, "closed", f.closed ? "true" : "false");
+    if (f.height != d.height)
+      writeKey(out, "height", formatFloat(f.height));
+    if (f.postSpacing != d.postSpacing)
+      writeKey(out, "post_spacing", formatFloat(f.postSpacing));
+    for (const glm::vec3 &g : f.gates)
+      writeKey(out, "gate", std::format("{} {} {}", g.x, g.y, g.z));
   }
   // Written whenever there is one: a start at the origin facing -z is still
   // a start.

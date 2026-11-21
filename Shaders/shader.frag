@@ -1,5 +1,6 @@
 #version 450
 #extension GL_EXT_nonuniform_qualifier : require
+#extension GL_GOOGLE_include_directive : require
 
 layout(location = 0) in vec3 fragCol;
 layout(location = 1) in vec2 fragTex;
@@ -35,6 +36,15 @@ layout(set = 0, binding = 0) uniform SceneUniformBuffer {
     vec4 taaParams;
     vec4 viewportSize;
     vec4 visualToggles;
+    vec4 flashPosition;
+    vec4 flashColour;
+    vec4 fogColour;
+    // The scene's generated ground (terrain_layers.glsl): each layer's
+    // textures and size, m a repeat.
+    uvec4 terrainAlbedo;
+    uvec4 terrainNormal;
+    uvec4 terrainArm;
+    vec4 terrainScale;
 } scene;
 
 // Phase 7.2: Bindless texture array. All PBR textures live in a single
@@ -43,6 +53,8 @@ layout(set = 0, binding = 0) uniform SceneUniformBuffer {
 // tells the driver that different invocations in the same subgroup may index
 // different textures (non-uniform control flow).
 layout(set = 1, binding = 0) uniform sampler2D textures[];
+
+#include "terrain_layers.glsl"
 
 // Push constants carry the model/normal matrices (for the vertex stage)
 // and the bindless texture indices (for this fragment stage).
@@ -104,9 +116,16 @@ void main() {
     // arrive already in sRGB-encoded space; PBR math requires linear.
     // Pow(2.2) is the conventional shading approximation of the sRGB EOTF
     // (RTR4 §5.6.1).
-    vec3 albedo = pow(albedoSample.rgb, vec3(2.2)) * fragCol;
-    float metallic = texture(textures[nonuniformEXT(push.texIdx0.z)], fragTex).b;
-    float roughness = clamp(texture(textures[nonuniformEXT(push.texIdx0.w)], fragTex).g, 0.04, 1.0);
+    // Generated ground (material flag bit 4): its four layers blended
+    // (terrain_layers.glsl), the vertex colour their amounts.
+    bool terrain = (push.texIdx1.y & 16u) != 0u;
+    TerrainSample ground;
+    if (terrain)
+        ground = sampleTerrain(fragWorldPos, fragCol);
+    vec3 albedo = terrain ? pow(ground.albedo, vec3(2.2)) : pow(albedoSample.rgb, vec3(2.2)) * fragCol;
+    float metallic = terrain ? 0.0 : texture(textures[nonuniformEXT(push.texIdx0.z)], fragTex).b;
+    float roughness = clamp(terrain ? ground.roughness
+                                    : texture(textures[nonuniformEXT(push.texIdx0.w)], fragTex).g, 0.04, 1.0);
     // Per-material minimum-roughness floor (qualityToggles2.z). Sponza's
     // authored metalRoughness textures bottom out around 0.1 on the floor
     // and column surfaces, which makes stone act like polished marble and
@@ -117,14 +136,22 @@ void main() {
     // reads as polished.
     float nonMetalFloor = scene.qualityToggles2.z * (1.0 - step(0.5, metallic));
     roughness = max(roughness, nonMetalFloor);
-    float ao = texture(textures[nonuniformEXT(push.texIdx1.x)], fragTex).r;
+    float ao = terrain ? ground.ao : texture(textures[nonuniformEXT(push.texIdx1.x)], fragTex).r;
 
     float normalStrength = clamp(scene.qualityToggles2.y, 0.0, 1.5);
-    vec3 normalTex = texture(textures[nonuniformEXT(push.texIdx0.y)], fragTex).rgb * 2.0 - 1.0;
+    vec3 normalTex = terrain ? ground.normalTS
+                             : texture(textures[nonuniformEXT(push.texIdx0.y)], fragTex).rgb * 2.0 - 1.0;
     vec3 normalSample = normalize(vec3(normalTex.xy * normalStrength,
                                        max(normalTex.z, 0.001)));
     vec3 worldNormal = normalize(fragTBN * normalSample);
-    vec3 geomNormal  = normalize(fragTBN[2]);   // interpolated vertex normal
+    vec3 geomNormal  = normalize(fragTBN[2]);
+    // Seen from behind (a double-sided leaf or grass card): the side facing
+    // us is the other one, so are its normals. Single-sided meshes never
+    // show their backs.
+    if (!gl_FrontFacing) {
+        worldNormal = -worldNormal;
+        geomNormal = -geomNormal;
+    }   // interpolated vertex normal
     // Level pieces: darker lines every world metre, so sizes and distances
     // read while there's no art.
     if ((push.texIdx1.y & 8u) != 0u)

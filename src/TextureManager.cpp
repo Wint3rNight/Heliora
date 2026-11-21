@@ -271,6 +271,67 @@ int TextureManager::loadTexture(const std::string &filename,
       .albedoTextureId;
 }
 
+Material TextureManager::loadMaterialWithOpacity(
+    const std::string &albedoFilename, const std::string &opacityFilename,
+    const std::string &normalFilename, const std::string &metallicFilename,
+    const std::string &roughnessFilename, const std::string &aoFilename,
+    const VulkanDevice &device, DescriptorManager &descriptorManager) {
+  // A name for the pair, which loadMaterial below finds already made.
+  const std::string merged =
+      normalizeTextureKey(albedoFilename) + "+alpha:" + normalizeTextureKey(opacityFilename);
+  const std::string key = modelBaseDirectory + "|" + normalizeTextureKey(merged);
+  if (!textureMap.contains(key)) {
+    int w = 0, h = 0, ow = 0, oh = 0;
+    VkDeviceSize size = 0;
+    unsigned char *albedo = loadTextureFile(albedoFilename, &w, &h, &size);
+    unsigned char *opacity = nullptr;
+    try {
+      opacity = loadTextureFile(opacityFilename, &ow, &oh, &size);
+    } catch (const std::exception &) {
+      opacity = nullptr;
+    }
+    // Same size: the grey's red into the albedo's alpha; otherwise the
+    // nearest pixel of it.
+    if (opacity) {
+      // Megascans stores most plants' solid parts at about 30% grey (its own
+      // material cuts at a third), a few at white: stretched so the solid
+      // parts reach white, the engine's 0.5 cut-off and the mipmaps'
+      // coverage (taken at 0.5) work the same for all of them.
+      unsigned char brightest = 0;
+      for (size_t i = 0; i < static_cast<size_t>(ow) * oh; ++i)
+        brightest = std::max(brightest, opacity[i * 4]);
+      const float stretch = brightest > 0 ? 255.0f / static_cast<float>(brightest) : 1.0f;
+      double sum[3] = {0.0, 0.0, 0.0};
+      size_t solid = 0;
+      for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+          const int ox = ow == w ? x : x * ow / w, oy = oh == h ? y : y * oh / h;
+          unsigned char *px = albedo + (static_cast<size_t>(y) * w + x) * 4;
+          px[3] = static_cast<unsigned char>(
+              std::min(255.0f, opacity[(static_cast<size_t>(oy) * ow + ox) * 4] * stretch + 0.5f));
+          if (px[3] >= 128) {
+            for (int c = 0; c < 3; ++c)
+              sum[c] += px[c];
+            ++solid;
+          }
+        }
+      // What's cut away takes the plant's own average colour: left as it
+      // came (often white), the mipmaps blend it into the leaves' edges.
+      if (solid > 0)
+        for (size_t i = 0; i < static_cast<size_t>(w) * h; ++i)
+          if (albedo[i * 4 + 3] < 128)
+            for (int c = 0; c < 3; ++c)
+              albedo[i * 4 + c] = static_cast<unsigned char>(sum[c] / static_cast<double>(solid));
+    }
+    createTextureImageFromPixels(key, albedo, w, h, device);
+    stbi_image_free(albedo);
+    if (opacity)
+      stbi_image_free(opacity);
+  }
+  return loadMaterial(merged, normalFilename, metallicFilename, roughnessFilename, aoFilename,
+                      device, descriptorManager);
+}
+
 Material TextureManager::loadMaterial(const std::string &albedoFilename,
                                       const std::string &normalFilename,
                                       const std::string &metallicFilename,

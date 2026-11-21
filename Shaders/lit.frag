@@ -46,6 +46,7 @@ layout(set = 0, binding = 0) uniform SceneUniformBuffer {
     vec4 visualToggles;
     vec4 flashPosition; // a muzzle flash's light, for a frame: no shadow
     vec4 flashColour;   // rgb times a (0 off)
+    vec4 fogColour;     // rgb: what fog fades to (the scene's [fog] color)
 } scene;
 
 layout(set = 0, binding = 1) uniform sampler2DArrayShadow shadowMap;
@@ -435,7 +436,7 @@ vec3 applyHeightFog(vec3 color, vec3 worldPos) {
     float heightFactor = exp(-falloff * max(camPos.y, 0.0));
     float fogAmt = (1.0 - exp(-density * dist)) * heightFactor;
     fogAmt = clamp(fogAmt, 0.0, clampMax);
-    vec3 fogColor = vec3(0.55, 0.62, 0.72);
+    vec3 fogColor = scene.fogColour.rgb;
     return mix(color, fogColor, fogAmt);
 }
 

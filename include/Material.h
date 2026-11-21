@@ -24,4 +24,7 @@ struct Material {
   // shaders, for level pieces (showsWorldGrid in Scene.h): it shows sizes and
   // distances while there's no art.
   bool worldGrid = false;
+  // Generated ground: the G-buffer shaders blend the scene's terrain layers
+  // by the vertex colour instead of reading this material's textures.
+  bool terrain = false;
 };

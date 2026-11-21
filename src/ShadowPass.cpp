@@ -301,6 +301,7 @@ void ShadowPass::drawCasters(VkCommandBuffer cmd,
 
 void ShadowPass::recordCsm(VkCommandBuffer cmd,
                            const std::vector<MeshInstance> &meshes,
+                           const std::vector<ShadowInstancedCaster> &instanced,
                            const VulkanPipeline &pipeline,
                            const DescriptorManager &descriptorManager,
                            const SceneUniformBuffer &sceneUbo,
@@ -346,6 +347,35 @@ void ShadowPass::recordCsm(VkCommandBuffer cmd,
     extractFrustumPlanes(sceneUbo.lightSpaceMatrices[cascade], casterPlanes);
     drawCasters(cmd, meshes, cullShadowCasters ? casterPlanes : nullptr,
                 sceneUbo.lightSpaceMatrices[cascade], pipeline, defaultCull);
+    // The instanced groups, each with its copies' transforms from its
+    // instance buffer. The descriptor set stays bound: same layout.
+    bool instancedBound = false;
+    for (const ShadowInstancedCaster &caster : instanced) {
+      if (!caster.mesh || caster.count == 0 ||
+          (cullShadowCasters && !sphereInFrustum(casterPlanes, caster.center, caster.radius)))
+        continue;
+      if (!instancedBound) {
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                          pipeline.getShadowInstancedPipeline());
+        instancedBound = true;
+      }
+      const Material &material = caster.mesh->getMaterial();
+      vkCmdSetCullMode(cmd, material.doubleSided ? VK_CULL_MODE_NONE : defaultCull);
+      ShadowPushConstants push{};
+      push.model = glm::mat4(1.0f);
+      push.lightSpaceMatrix = sceneUbo.lightSpaceMatrices[cascade];
+      push.albedoIdx = static_cast<uint32_t>(material.albedoTextureId);
+      push.materialFlags = shadowMaterialFlags(material);
+      push.alphaCutoff255 = alphaCutoff255(material);
+      vkCmdPushConstants(cmd, pipeline.getShadowLayout(),
+                         VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
+                         sizeof(ShadowPushConstants), &push);
+      const VkBuffer buffers[2] = {caster.mesh->getVertexBuffer(), caster.instances};
+      const VkDeviceSize offsets[2] = {0, 0};
+      vkCmdBindVertexBuffers(cmd, 0, 2, buffers, offsets);
+      vkCmdBindIndexBuffer(cmd, caster.mesh->getIndexBuffer(caster.lod), 0, VK_INDEX_TYPE_UINT32);
+      vkCmdDrawIndexed(cmd, caster.mesh->getIndexCount(caster.lod), caster.count, 0, 0, 0);
+    }
     vkCmdEndRenderPass(cmd);
     vkdbgEndLabel(cmd);
   }

@@ -96,6 +96,11 @@ bool isCrouch(ClipSlot slot) {
 
 // A reload eases in over its first tenth and out over its last (est.).
 constexpr float kReloadEase = 0.1f;
+// The parry's swat eases in this fast, s; with the block held it gives way
+// to the guard from this share of its clip (about when the arm is up) over
+// kParryFade, s; let go, it eases off over the last kParryOut of its clip
+// as the arm comes down (est.).
+constexpr float kParryIn = 0.05f, kParryGiveWay = 0.4f, kParryFade = 0.15f, kParryOut = 0.33f;
 
 // A pose built up from weighted clips.
 struct Mix {
@@ -180,6 +185,10 @@ CharacterAnimator::CharacterAnimator(const Skeleton &skeleton,
         for (size_t i = 0; i < arms.size(); ++i)
           arms[i] = std::max(arms[i], side[i]);
     }
+  // The torso alone: the spine up to the head, without the arms.
+  torso = upperBody;
+  for (size_t i = 0; i < torso.size() && i < arms.size(); ++i)
+    torso[i] *= 1.0f - arms[i];
   arm = boneNamed(skeleton, "RightArm");
   foreArm = boneNamed(skeleton, "RightForeArm");
   hand = boneNamed(skeleton, "RightHand");
@@ -561,21 +570,22 @@ void CharacterAnimator::update(const AnimatorInput &input, float dt) {
   blendTime += dt;
   base = statePose;
   blend.apply(blendTime, base);
-  // A flinch on the upper body when hit, eased in fast and out over its
-  // last half (est.).
+  // A flinch on the torso when hit, eased in fast and out over its last
+  // half (est.). The arms keep what they were doing: the only reactions on
+  // hand are Mixamo's rifle ones, whose arms hold a rifle that isn't there.
   if (input.hit && active != AnimState::Dead)
     hitTime = 0.0f;
   if (hitTime >= 0.0f) {
     const CharacterClipData *clip = library.clip(ClipSlot::Hit);
     const float span = clip ? std::max(clip->endTime() - clip->start, 1e-3f) : 0.0f;
-    if (!clip || hitTime > span || upperBody.empty()) {
+    if (!clip || hitTime > span || torso.empty()) {
       hitTime = -1.0f;
     } else {
       const float t = hitTime / span;
       const float weight = std::clamp(std::min(t / 0.1f, (1.0f - t) / 0.5f), 0.0f, 1.0f);
       Pose flinch = bindPose(skeleton);
       sampleClip(clip->clip, skeleton, clip->start + hitTime, false, flinch);
-      blendPosesMasked(base, flinch, weight, upperBody, base);
+      blendPosesMasked(base, flinch, weight, torso, base);
       hitTime += dt;
     }
   }
@@ -592,22 +602,45 @@ void CharacterAnimator::update(const AnimatorInput &input, float dt) {
         blendPosesMasked(base, thrown, weight, upperBody, base);
       }
     }
-  // The block on the upper body, over whatever the legs do, eased in and out.
+  // The guard on the upper body, over whatever the legs do, eased in and
+  // out: its clip from the start to its end as it comes up, then held there
+  // for as long as block is.
   {
     const CharacterClipData *clip = library.clip(ClipSlot::Block);
     const float step = tune.meleeFade > 0.0f ? dt / tune.meleeFade : 1.0f;
     const bool on = input.blocking && clip && !upperBody.empty() && active != AnimState::Dead;
+    if (on && !wasBlocking)
+      blockTime = 0.0f;
+    wasBlocking = on;
+    if (on)
+      blockTime += dt;
     blockWeight = std::clamp(blockWeight + (on ? step : -step), 0.0f, 1.0f);
     if (blockWeight > 0.0f && clip) {
       Pose held = bindPose(skeleton);
-      const float span = std::max(clip->endTime() - clip->start, 1e-3f);
-      const float time = clip->loop ? clip->start + std::fmod(idleTime, span) : clip->endTime();
+      const float time = std::min(clip->start + blockTime, clip->endTime());
       sampleClip(clip->clip, skeleton, time, false, held);
       blendPosesMasked(base, held, blockWeight, upperBody, base);
       weights[index(ClipSlot::Block)] = blockWeight;
       times[index(ClipSlot::Block)] = time;
     }
   }
+  // The parry on the upper body: its clip once from the press. Let go, it
+  // plays out; held, it gives way to the guard once the arm is up.
+  if (input.parry >= 0.0f && !upperBody.empty() && active != AnimState::Dead)
+    if (const CharacterClipData *clip = library.clip(ClipSlot::Parry)) {
+      const float span = std::max(clip->endTime() - clip->start, 1e-3f);
+      const float t = input.parry;
+      const float out = input.blocking ? (span * kParryGiveWay + kParryFade - t) / kParryFade
+                                       : (span - t) / (span * kParryOut);
+      const float weight = std::clamp(std::min(t / kParryIn, out), 0.0f, 1.0f);
+      if (weight > 0.0f) {
+        Pose swat = bindPose(skeleton);
+        sampleClip(clip->clip, skeleton, clip->start + t, false, swat);
+        blendPosesMasked(base, swat, weight, upperBody, base);
+        weights[index(ClipSlot::Parry)] = weight;
+        times[index(ClipSlot::Parry)] = clip->start + t;
+      }
+    }
   // A reload on the upper body, over whatever the legs do, eased in and out.
   if (input.reload >= 0.0f && !upperBody.empty() && active != AnimState::Dead)
     if (const CharacterClipData *clip = library.clip(

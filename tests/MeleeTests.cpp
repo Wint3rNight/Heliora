@@ -121,21 +121,92 @@ TEST(a_dodge_cancels_a_blows_recovery_but_not_its_wind_up_or_strike) {
   CHECK(e.cancelled && m.state() == MeleeState::Idle);
 }
 
-TEST(holding_block_blocks_counts_its_parry_time_and_stops_attacks) {
+TEST(holding_block_blocks_and_stops_attacks) {
   const MeleeTuning t;
   MeleeController m;
   MeleeInput block;
   block.block = true;
-  runFor(m, block, 0.1f, t);
+  runFor(m, block, 0.5f, t);
   CHECK(m.state() == MeleeState::Blocking);
-  CHECK(m.parrying(t));
-  runFor(m, block, t.parryWindow, t);
-  CHECK(!m.parrying(t) && m.state() == MeleeState::Blocking);
   block.attack = true;
   const Run r = runFor(m, block, 0.5f, t);
   CHECK(r.started < 0);
   runFor(m, MeleeInput{}, kDt, t);
   CHECK(m.state() == MeleeState::Idle);
+}
+
+TEST(a_press_of_block_parries_for_a_moment_even_once_let_go_but_not_when_mashed) {
+  const MeleeTuning t;
+  MeleeController m;
+  MeleeInput block;
+  block.block = true;
+  const MeleeEvents e = m.update(block, kDt, t);
+  CHECK(e.parried && m.parrying(t));
+  m.update(MeleeInput{}, kDt, t); // let go at once: a tap
+  CHECK(m.state() == MeleeState::Idle && m.parrying(t));
+  runFor(m, MeleeInput{}, t.parryWindow, t);
+  CHECK(!m.parrying(t));
+  // Pressed again too soon: a block, but no parry.
+  const MeleeEvents again = m.update(block, kDt, t);
+  CHECK(!again.parried && !m.parrying(t) && m.state() == MeleeState::Blocking);
+  // Rested, it parries again; held on, the parry ends and the block stays.
+  m.update(MeleeInput{}, kDt, t);
+  runFor(m, MeleeInput{}, t.parryRest, t);
+  CHECK(m.update(block, kDt, t).parried);
+  CHECK(m.sinceParry() < 2.0f * kDt);
+  runFor(m, block, t.parryWindow + kDt, t);
+  CHECK(!m.parrying(t) && m.state() == MeleeState::Blocking);
+}
+
+TEST(mashing_through_the_third_blow_still_ends_it_and_starts_the_combo_over) {
+  const MeleeTuning t;
+  MeleeController m;
+  tap(m, t);
+  runFor(m, MeleeInput{}, t.light[0].chainFrom, t);
+  tap(m, t);
+  runFor(m, MeleeInput{}, t.light[1].chainFrom, t);
+  tap(m, t);
+  CHECK(m.attack() == 2);
+  // A press every tenth of a second, so there's always one waiting: the
+  // third blow still ends on time, and the combo starts over.
+  int started = -1;
+  for (float time = 0.0f; time < length(t.light[2]) + 0.15f && started != 0;
+       time += 0.05f + kDt + 0.04f) {
+    const Run r = tap(m, t);
+    const Run rest = runFor(m, MeleeInput{}, 0.04f, t);
+    started = r.started >= 0 ? r.started : rest.started;
+  }
+  CHECK(started == 0);
+}
+
+TEST(moving_cuts_a_blows_recovery_short_late_in_it_but_never_its_wind_up_or_strike) {
+  const MeleeTuning t;
+  MeleeController m;
+  runFor(m, held(), t.heavyHold + 2.0f * kDt, t); // the kick
+  CHECK(m.attack() == kHeavyAttack);
+  MeleeInput move;
+  move.move = true;
+  const MeleeAttack &k = t.heavy;
+  const float committed = k.windup + k.active + k.recovery * t.moveCancel;
+  runFor(m, move, committed - m.attackTime() - 2.0f * kDt, t);
+  CHECK(m.state() == MeleeState::Attacking);
+  bool cancelled = false;
+  for (int i = 0; i < 4 && !cancelled; ++i)
+    cancelled = m.update(move, kDt, t).cancelled;
+  CHECK(cancelled && m.state() == MeleeState::Idle);
+}
+
+TEST(raising_the_block_cuts_a_blows_recovery_short) {
+  const MeleeTuning t;
+  MeleeController m;
+  tap(m, t);
+  MeleeInput block;
+  block.block = true;
+  m.update(block, kDt, t);
+  CHECK(m.state() == MeleeState::Attacking); // committed to the wind-up
+  runFor(m, MeleeInput{}, t.light[0].windup + t.light[0].active, t);
+  const MeleeEvents e = m.update(block, kDt, t);
+  CHECK(e.cancelled && m.state() == MeleeState::Blocking);
 }
 
 TEST(no_blows_while_the_powers_hold_something_and_none_while_staggered) {

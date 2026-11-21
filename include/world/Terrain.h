@@ -9,10 +9,9 @@
 #include <vector>
 
 // The ground of a place (step F5): heights on a square grid, made from a
-// seed and shaped by hand where the game needs it (a flat pad for a
-// compound, a road), drawn as one mesh and given to the physics as a height
+// seed and shaped by hand where the game needs it (a flat pad, a road), drawn as one mesh and given to the physics as a height
 // field. No Vulkan and no physics here, so it's tested like the rest of
-// heliora_core.
+// the Vulkan-free layers.
 
 // Heights on a grid of samples x samples points over a square size m
 // across, centred on the origin: x and z from -size/2 to size/2, x fastest.

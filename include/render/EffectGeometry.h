@@ -7,7 +7,7 @@
 // The geometry of light effects (tracers, muzzle flashes from step 1.6):
 // strips built on the CPU each frame and drawn additively in the transparent
 // subpass, before bloom, so they glow (EffectsPass). No Vulkan here, so it's
-// tested like the rest of heliora_core.
+// tested like the rest of the Vulkan-free layers.
 
 struct EffectVertex {
   glm::vec3 position{0.0f};

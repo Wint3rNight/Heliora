@@ -16,7 +16,7 @@
 // downhill until no slope is steeper than loose rubble rests at, so heaps
 // close together run into one pile: a ridge at a broken wall's foot, a cone
 // under a tower. No Vulkan and no physics here, so it's tested like the
-// rest of heliora_core.
+// rest of the Vulkan-free layers.
 
 constexpr int kRubbleSamples = 33;                                    // per tile side
 constexpr float kRubbleSpacing = 0.125f;                              // m between samples

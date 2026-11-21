@@ -1,6 +1,6 @@
 // Destruction in the renderer (steps 1.3, 1.3b and 1.3c): breakable boxes
 // as pieces and the bodies that carry them, pieces cut again where they're
-// hit, and rubble as a layer over the ground. The cutting and the graph are in heliora_core
+// hit, and rubble as a layer over the ground. The cutting and the graph are in the destruction layer
 // (Fracture.h, BreakGraph.h); this is where they meet the scene, the physics
 // world and the nodes that draw the pieces.
 #include "VulkanRenderer.h"

@@ -13,8 +13,7 @@
 #include <vector>
 
 // Reading a .character's model and clips with Assimp into the animation
-// types of heliora_core. The game's side, since heliora_core doesn't use
-// Assimp.
+// types of the character layer, which links Assimp for this file only.
 
 // One material's part of the body (Remy: body, hair, top, bottoms, shoes,
 // eyes): its skinned meshes merged, in their own space, and its texture.

@@ -8,7 +8,7 @@
 #include <vector>
 
 // A character's skeleton and its poses, with no Vulkan and no file format,
-// so the maths is tested like the rest of heliora_core.
+// so the maths is tested like the rest of the Vulkan-free layers.
 
 // A bone's place relative to its parent: scale first, then rotation, then
 // translation.

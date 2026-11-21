@@ -8,7 +8,7 @@
 // and its texture maps named by kind ("..._2K_BaseColor.jpg"); a surface is
 // the maps alone. Poly Haven's texture folders ("..._diff_2k.jpg",
 // "_nor_gl_", "_arm_") read the same way. Read from the file names only, so it's tested like the
-// rest of heliora_core.
+// rest of the Vulkan-free layers.
 
 // The maps that matter here, by file name; empty for one it doesn't have.
 // Bump, cavity, gloss, specular and fuzz are left out: roughness and the

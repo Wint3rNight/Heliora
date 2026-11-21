@@ -9,7 +9,7 @@
 // away, Shift takes a range), the last one picked being the primary, the
 // one the Inspector shows and the gizmo sits on. Kept right as entries are
 // deleted or added. No ImGui here, so it's tested like the rest of
-// heliora_core.
+// the Vulkan-free layers.
 class EditorSelection {
 public:
   void clear();

@@ -8,7 +8,7 @@
 // The playground's physics gun: take hold of a moving body under the
 // crosshair, hold it out in front of the camera, throw it. The maths of
 // holding and throwing, no Vulkan and no physics, tested like the rest of
-// heliora_core (src/Playground.cpp does the rest).
+// the physics layer (src/engine/Playground.cpp does the rest).
 
 struct GrabTuning {
   float reach = 30.0f;         // m from the camera: what's further can't be taken

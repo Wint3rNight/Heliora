@@ -9,7 +9,7 @@
 #include <string_view>
 
 // The keys and mouse for one frame, as they are. No input devices here, so
-// the mapping is tested like the rest of heliora_core.
+// the mapping is tested like the rest of the Vulkan-free layers.
 struct PlayerControls {
   bool forward = false; // W
   bool back = false;    // S

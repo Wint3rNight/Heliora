@@ -12,7 +12,7 @@
 // piece is the part of the box closer to its point than to any other, so
 // every piece is convex. Pieces that share a cut face hold onto each other
 // (a link), as strongly as the face is big. No Vulkan and no physics here,
-// so it's tested like the rest of heliora_core.
+// so it's tested like the rest of the Vulkan-free layers.
 
 // What's across a face that isn't another piece of the same cut.
 constexpr int kOutsideFace = -1; // the object's own outside

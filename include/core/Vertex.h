@@ -3,7 +3,7 @@
 #include <glm/glm.hpp>
 
 // The vertex every mesh uses. Its own header, with no Vulkan, so code like
-// the shape generator can build meshes inside heliora_core.
+// the shape generator can build meshes in the Vulkan-free layers.
 struct Vertex {
   glm::vec3 pos; // position attribute for the vertex
   glm::vec3 col; // color attribute for the vertex

@@ -8,7 +8,7 @@
 
 // The particles (sparks, smoke, dust; built in step 1.4a): what the CPU asks
 // for each frame. The GPU moves and draws them (ParticlePass, Shaders/particles.*).
-// No Vulkan here, so it's tested like the rest of heliora_core.
+// No Vulkan here, so it's tested like the rest of the Vulkan-free layers.
 
 // One particle as it starts, laid out as the GPU keeps it (80 bytes).
 struct ParticleSpawn {

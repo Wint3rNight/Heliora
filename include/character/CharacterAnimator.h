@@ -13,7 +13,7 @@
 #include <optional>
 
 // The character's animation state machine: what the controller is doing in,
-// a pose out. No Vulkan, no files, tested like the rest of heliora_core.
+// a pose out. No Vulkan, no files, tested like the rest of the Vulkan-free layers.
 
 struct CharacterClipData {
   AnimationClip clip;

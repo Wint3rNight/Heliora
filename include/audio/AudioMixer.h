@@ -9,7 +9,7 @@
 #include <vector>
 
 // The game's sound (step 1.5c): our own mixer, no device here, so it's
-// tested like the rest of heliora_core. AudioDevice (the game) feeds it
+// tested like the rest of the Vulkan-free layers. AudioDevice (the game) feeds it
 // commands from the game thread and calls mix() on the audio thread.
 //
 // What makes it sound like the real world:

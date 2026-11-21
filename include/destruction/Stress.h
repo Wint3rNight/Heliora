@@ -12,7 +12,7 @@
 // small shift and turn that balance gravity (and whatever else is put on
 // it); from them every link gets its force and twist, and from those the
 // stress on its stretched and squeezed edges and across it. No Vulkan and no
-// physics here, so it's tested like the rest of heliora_core.
+// physics here, so it's tested like the rest of the Vulkan-free layers.
 
 // A link's face, what its spring needs: its area, middle and normal (from the
 // link's first piece to its second, or into the ground), a principal axis in

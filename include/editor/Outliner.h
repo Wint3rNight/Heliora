@@ -10,7 +10,7 @@
 // The Outliner (the editor's list of everything in a scene): a row for each
 // entry with its main settings, a name for it, search, filters and sorting.
 // Unreal's World Outliner and Property Matrix in one table. No ImGui here,
-// so it's tested like the rest of heliora_core.
+// so it's tested like the rest of the Vulkan-free layers.
 
 enum class OutlinerKind { PlayerStart, Shape, Model, Grid, Character };
 

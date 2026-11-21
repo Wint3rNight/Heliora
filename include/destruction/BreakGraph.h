@@ -13,7 +13,7 @@
 // resting on something that never breaks are anchors. Hits break links;
 // what's left falls apart into connected groups, and a group with no anchor
 // falls. No Vulkan and no physics here, so it's tested like the rest of
-// heliora_core.
+// the Vulkan-free layers.
 
 // Two pieces holding onto each other, a < b, until an impulse (N s) of at
 // least strength reaches the link.

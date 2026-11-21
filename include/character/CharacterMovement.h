@@ -10,7 +10,7 @@
 // A character's movement: running, sprinting, jumping, crouching, dodging and
 // turning, on top of a PhysicsWorld character. Its controller (Controller.h)
 // says what it should do each step; this works out how the body does it. No Vulkan and no input
-// devices here, so it's tested like the rest of heliora_core.
+// devices here, so it's tested like the rest of the Vulkan-free layers.
 //
 // Yaw is in radians about +y, and yaw 0 faces -z, so the facing rotation is
 // glm::angleAxis(yaw, up).

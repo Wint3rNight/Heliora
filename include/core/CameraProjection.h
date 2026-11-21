@@ -9,7 +9,7 @@
 // together, so reversing puts the precision where the squeeze is: far
 // surfaces stop flickering against each other even with a near plane a few
 // centimetres out. Y is flipped for Vulkan. Needs
-// GLM_FORCE_DEPTH_ZERO_TO_ONE, which heliora_core sets.
+// GLM_FORCE_DEPTH_ZERO_TO_ONE, which the core layer sets for everything.
 inline glm::mat4 cameraProjection(float fovYRadians, float aspect,
                                   float nearPlane, float farPlane) {
   // glm's 0-to-1 perspective with near and far swapped is exactly that.

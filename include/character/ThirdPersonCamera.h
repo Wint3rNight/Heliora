@@ -6,7 +6,7 @@
 
 // The play camera: orbits a pivot at the character's shoulders, slides over
 // the right shoulder while aiming, and pulls in front of walls. No Vulkan
-// and no input devices, so it's tested like the rest of heliora_core.
+// and no input devices, so it's tested like the rest of the Vulkan-free layers.
 //
 // Yaw and pitch are in radians. Yaw is about +y with 0 looking down -z, the
 // same as CharacterMovement, so its yaw can turn WASD into the world.

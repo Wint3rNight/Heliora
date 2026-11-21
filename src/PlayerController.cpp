@@ -25,10 +25,6 @@ void PlayerController::control(const PlayerControls &controls, float seconds) {
   held = controls;
   const Gait keys = shift.update(controls.run, seconds);
   gait = controls.sprint ? Gait::Sprint : keys;
-  if (armed && controls.fire)
-    hipFire = kHipFireHold;
-  else
-    hipFire = std::max(0.0f, hipFire - seconds);
   // Screen style in, the camera turns right for +x and looks up for -y.
   view.orbit(controls.mouse.x, controls.mouse.y);
   view.zoom(controls.wheel);
@@ -48,21 +44,15 @@ CharacterInput PlayerController::decide() {
                          right * (float(held.right) - float(held.left));
 
   CharacterInput input;
-  input.move = rooted ? glm::vec3(0.0f) : move;
+  input.move = move;
   input.gait = gait;
   input.crouch = held.crouch;
-  input.aim = held.aim || (armed && hipFire > 0.0f) || throwing;
+  input.aim = held.aim;
   input.aimYaw = yaw;
-  input.jump = jumpWaiting && !rooted;
-  input.dodge = dodgeWaiting && !rooted; // committed to a blow: dropped, not kept
+  input.jump = jumpWaiting;
+  input.dodge = dodgeWaiting;
   jumpWaiting = dodgeWaiting = false; // this step took them
   return input;
-}
-
-void PlayerController::setArmed(bool isArmed) {
-  armed = isArmed;
-  if (!armed)
-    hipFire = 0.0f;
 }
 
 void PlayerController::follow(float alpha, float frameSeconds) {
@@ -127,13 +117,11 @@ PlayerControls scriptedControls(std::string_view script, int frame) {
     else if (key == "space") controls.jump = true;
     else if (key == "alt") controls.dodge = true;
     else if (key == "lmb") {
-      controls.fire = true;
       // Pressed on the first frame it covers.
-      controls.cast = controls.cast || !coversFrame(at == std::string_view::npos ? "" : token.substr(at + 1), frame - 1);
+      controls.throwPress = controls.throwPress ||
+                            !coversFrame(at == std::string_view::npos ? "" : token.substr(at + 1), frame - 1);
     }
-    else if (key == "q") controls.reveal = true;
-    else if (key == "e") controls.burst = true;
-    else if (key == "r") controls.block = true;
+    else if (key == "g") controls.explode = true;
     else if (key == "mu") controls.mouse.y -= kScriptedMouse;
     else if (key == "md") controls.mouse.y += kScriptedMouse;
     else if (key == "ml") controls.mouse.x -= kScriptedMouse;

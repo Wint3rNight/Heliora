@@ -803,7 +803,7 @@ TEST(walking_goes_at_a_walking_pace) {
 }
 
 TEST(a_knock_pushes_a_standing_character_back_a_little_and_dies_away) {
-  // A blow's push: 4 m/s that dies away in about 0.15 s carries it about
+  // A blast's push: 4 m/s that dies away in about 0.15 s carries it about
   // 0.6 m, without turning it.
   PhysicsWorld world;
   addFloor(world);

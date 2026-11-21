@@ -2,7 +2,7 @@
 // tiles so it's culled a piece at a time and given to the physics as one
 // height field; an invisible wall at the edge of the play area; the forest
 // of generated pines scattered on it, drawn instanced in cells, with bodies
-// on the trunks the player can reach; and the fences, standing on it.
+// on the trunks the player can reach.
 
 #include "VulkanRenderer.h"
 
@@ -322,46 +322,4 @@ void VulkanRenderer::buildFoliage() {
                  std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started)
                      .count());
   }
-}
-
-void VulkanRenderer::buildFences() {
-  const auto ground = [&](glm::vec2 p) {
-    return terrainGrid ? terrainGrid->heightAt(p.x, p.y) : 0.0f;
-  };
-  // Galvanised steel, dull.
-  const glm::vec3 steel(0.42f, 0.43f, 0.45f);
-  std::vector<int> fresh;
-  for (size_t i = 0; i < currentScene.fences.size(); ++i) {
-    FenceMeshes fence = makeFence(currentScene.fences[i].desc, ground, steel, steel);
-    if (fence.posts.vertices.empty())
-      continue;
-    uint64_t made = 1469598103934665603ull;
-    for (const Vertex &v : fence.posts.vertices)
-      made = fingerprint(&v.pos, sizeof(v.pos), made);
-    const std::string key = std::format("#fence|{:x}", made);
-    int modelId = modelManager.findModel(key);
-    if (modelId < 0) {
-      modelId = modelManager.createModel(key, std::move(fence.posts), false, false, device,
-                                         textureManager, descriptorManager);
-      fresh.push_back(modelId);
-    }
-    auto node = std::make_unique<SceneNode>();
-    node->setModelId(modelId);
-    rootNode.addChild(std::move(node));
-    // A box for each panel, so nothing walks or flies through the mesh that
-    // isn't drawn yet.
-    for (const FencePanel &panel : fence.boxes) {
-      PhysicsBodyDesc box;
-      box.shape = PhysicsShape::Box;
-      box.motion = PhysicsMotion::Static;
-      box.halfExtents = panel.halfExtents;
-      box.position = panel.centre;
-      box.rotation = glm::angleAxis(panel.yaw, glm::vec3(0.0f, 1.0f, 0.0f));
-      box.friction = 0.5f;
-      box.userData = physicsLinks.size();
-      physicsLinks.push_back({nullptr, physics->addBody(box), SoundSurface::Metal});
-    }
-  }
-  if (!fresh.empty())
-    gpuDrivenGBufferPass.registerModelGeometries(fresh, modelManager);
 }

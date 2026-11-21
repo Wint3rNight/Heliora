@@ -21,42 +21,26 @@ struct CharacterClipData {
   float start = 0.0f;    // seconds into the clip to start at
   float end = 0.0f;      // and to stop at; 0 is the clip's end
   bool loop = true;
-  float hitFrom = -1.0f, hitTo = -1.0f; // a blow's strike, in the clip; below 0 none
   // Where it stops, in the clip: end, or the clip's length without one.
   float endTime() const {
     return end > start ? std::min(end, clip.duration) : clip.duration;
   }
 };
 
-// A clip for each move, or none: the unarmed ones, and the gun stances'.
+// A clip for each move, or none.
 struct AnimationLibrary {
   using Slots = std::array<std::optional<CharacterClipData>, static_cast<size_t>(ClipSlot::Count)>;
   Slots clips;
-  std::array<Slots, static_cast<size_t>(Stance::Count) - 1> stanceClips; // pistol, rifle
   const CharacterClipData *clip(ClipSlot slot) const {
     const auto &c = clips[static_cast<size_t>(slot)];
     return c ? &*c : nullptr;
   }
-  const CharacterClipData *clip(ClipSlot slot, Stance stance) const {
-    if (stance == Stance::Unarmed)
-      return clip(slot);
-    const auto &c = stanceClips[static_cast<size_t>(stance) - 1][static_cast<size_t>(slot)];
-    return c ? &*c : nullptr;
-  }
-  // Where a clip of this slot and stance goes.
-  std::optional<CharacterClipData> &slotFor(ClipSlot slot, Stance stance) {
-    return stance == Stance::Unarmed
-               ? clips[static_cast<size_t>(slot)]
-               : stanceClips[static_cast<size_t>(stance) - 1][static_cast<size_t>(slot)];
+  std::optional<CharacterClipData> &slotFor(ClipSlot slot) {
+    return clips[static_cast<size_t>(slot)];
   }
 };
 
 // What the controller is doing this frame.
-// What the powers' layer plays on the upper body: the lift running into the
-// hold while something is held out (lifted, torn at or strained against), a
-// throw, a burst.
-enum class PowerAnim : uint8_t { None, Hold, Throw, Burst };
-
 struct AnimatorInput {
   float speed = 0.0f; // m/s along the ground
   // Where it moves in its own frame (x to its right, y ahead); only the
@@ -78,41 +62,13 @@ struct AnimatorInput {
   float sprintSpeed = 0.0f;
   float crouchSpeed = 0.0f;
   float aimPitch = 0.0f; // radians the camera looks up; the spine leans with it while aiming
-  // Holding a gun: its stance's clips play (a change of stance is eased in).
-  Stance stance = Stance::Unarmed;
-  // 0 to 1 through a reload, the stance's reload clip on the upper body;
-  // below 0 for none. reloadStance names the gun's stance when the body
-  // moves in another (a gun carried relaxed, with the unarmed moves).
-  float reload = -1.0f;
-  Stance reloadStance = Stance::Unarmed;
-  // A gun carried relaxed in the right hand (with the unarmed moves): in a
-  // jump, a fall, a landing or a dodge that arm keeps the idle's hang
-  // instead of swinging the gun about.
-  bool gunInRightHand = false;
-  // Hit this frame: a flinch on the upper body. Dead: the death clip
-  // (whichever deathClip names) plays once and holds, over everything,
-  // until dead goes false again.
-  bool hit = false;
-  bool dead = false;
-  // 0 to 1 through a throw (its clip on the upper body), below 0 for none.
-  float throwing = -1.0f;
-  ClipSlot deathClip = ClipSlot::DeathFront;
-  // The powers (the player's character only).
-  PowerAnim power = PowerAnim::None;
-  // The right arm reaches toward reachTarget while something is held out
-  // (power is Hold) and a power's light goes to it; a throw lets it go.
+  // The right arm reaches toward reachTarget (in the skeleton's space)
+  // while the physics gun holds something.
   bool reaching = false;
-  glm::vec3 reachTarget{0.0f}; // in the skeleton's space
-  // Melee (step F3): the blow under way (0 to 2 the combo's, 3 the heavy
-  // one; below 0 none) and how far into it (s, the controller's clock, so
-  // its strike lines up), and the block held.
-  int attack = -1;
-  float attackTime = 0.0f;
-  bool blocking = false;
-  float parry = -1.0f; // s since a parry began (its clip plays once), below 0 none
+  glm::vec3 reachTarget{0.0f};
 };
 
-enum class AnimState { Locomotion, Crouch, Jump, Fall, Land, Dodge, Dead, Melee };
+enum class AnimState { Locomotion, Crouch, Jump, Fall, Land, Dodge };
 
 // Strides a second (two steps each) people run at, by speed in m/s:
 // Mercer, Vance, Hreljac & Hamill 2002 (Eur J Appl Physiol 87, Table 1),
@@ -160,15 +116,9 @@ struct AnimatorTuning {
   float playbackRate = 1.0f;
   // The aim's lean fades in and out over this, seconds.
   float aimFade = 0.12f;
-  // The powers' upper-body layer and the arm's reach fade in and out over
+  // The arm's reach toward what the physics gun holds fades in and out over
   // this, seconds.
-  float powerFade = 0.12f;
-  // Into a blow, and from one blow to the next, seconds; the block fades in
-  // and out over it too.
-  float meleeFade = 0.08f;
-  // Taking out or putting away a gun eases into its stance's clips over
-  // this, seconds (est.).
-  float stanceFade = 0.3f;
+  float reachFade = 0.12f;
   // Radians the spine leans with the camera at most, up or down (40 degrees).
   float aimLean = 0.7f;
   // Feet on uneven ground, laid on by the game after the animator (it casts
@@ -188,8 +138,6 @@ public:
 
   const Pose &pose() const { return current; }
   AnimState state() const { return active; }
-  // The stance its clips play in now (the input's, once eased to).
-  Stance activeStanceShown() const { return activeStance; }
   // A clip's share of the state's pose, 0 to 1. A new state's clips play in
   // full from its first frame; the blend eases the difference away on top.
   float clipWeight(ClipSlot slot) const;
@@ -243,32 +191,10 @@ private:
 
   std::vector<int> spine;  // the spine bones the aim leans
   float leanWeight = 0.0f; // the lean's share, faded in while aiming
-  Stance activeStance = Stance::Unarmed;
-  float hitTime = -1.0f; // s into the flinch playing, or below 0 for none
-  ClipSlot deathPlaying = ClipSlot::DeathFront;
-  std::vector<float> upperBody; // a reload's mask: the first spine bone and up
-  std::vector<float> arms;      // both shoulders and down: a gun held over other moves
-  std::vector<float> rightArm;  // the right shoulder and down: a gun carried in that hand
-
-  // The powers' layer (layerPowers): its clip, the one fading out, and the
-  // right arm reaching toward what's held.
-  void layerPowers(const AnimatorInput &input, float dt);
-  void startPower(ClipSlot slot);
-  int arm = -1, foreArm = -1, hand = -1; // the right arm, for the reach
-  PowerAnim powerWas = PowerAnim::None;
-  ClipSlot powerSlot = ClipSlot::Count;     // the layer's clip, Count for none yet
-  ClipSlot powerFromSlot = ClipSlot::Count; // the one before, fading out
-  float powerTime = 0.0f;   // seconds into the layer's clip
-  float powerSwitch = 0.0f; // seconds since the layer's clip changed
-  float powerWeight = 0.0f; // the layer's share of the upper body
-  bool powerMissing = false; // the power asked for has no clip: the layer fades out
-  Pose powerPose;           // the layer's pose last frame
-  Pose powerFrom;           // and when its clip changed
+  // The right arm's reach toward what the physics gun holds (two-bone IK),
+  // laid on after the aim's lean.
+  void layerReach(const AnimatorInput &input, float dt);
+  int arm = -1, foreArm = -1, hand = -1; // the right arm's bones
   float reachWeight = 0.0f;
   glm::vec3 reachTarget{0.0f}; // held while the arm lets go
-  int attackShown = -1;      // the blow the Melee state plays
-  float blockWeight = 0.0f;  // the guard's share of the upper body
-  float blockTime = 0.0f;    // s since the guard went up
-  bool wasBlocking = false;
-  std::vector<float> torso;  // the spine up to the head, not the arms: a flinch's mask
 };

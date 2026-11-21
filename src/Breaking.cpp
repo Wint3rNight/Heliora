@@ -117,7 +117,7 @@ int VulkanRenderer::breakableOf(uint64_t userData) const {
 }
 
 void VulkanRenderer::clearBreakables() {
-  clearPowers(); // what they hold or tear points into what goes here
+  clearGrab(); // what it holds points into what goes here
   clearEffects(); // Play, Stop and a new scene all come through here
   if (physics) {
     for (const BreakBody &body : breakBodies)
@@ -399,15 +399,13 @@ LinkLimits VulkanRenderer::linkLimits(int link) const {
     limits.friction = std::min(a.limits.friction, b.limits.friction);
   }
   limits.contact = breakLinkContact[link] != 0;
-  // Bullets' damage weakens it: the more battered of its two pieces.
-  return weakened(limits, linkStrengthLeft(breakPieces[breakLinks[link].a].damage,
-                                           breakPieces[breakLinks[link].b].damage));
+  return limits;
 }
 
 LinkLimits VulkanRenderer::groundLimits(int piece) const {
   LinkLimits limits = breakables[breakPieces[piece].object].limits;
   limits.contact = true;
-  return weakened(limits, breakPieces[piece].damage.strengthLeft());
+  return limits;
 }
 
 // On Play: the links inside each object from its cut (each Play's seed
@@ -512,9 +510,6 @@ void VulkanRenderer::handleImpacts() {
   // Blasts' pushes on breakable pieces go the same way as a hit.
   impacts.insert(impacts.end(), blastImpacts.begin(), blastImpacts.end());
   blastImpacts.clear();
-  // The burst's hits come the same way (PowerPlay.cpp).
-  impacts.insert(impacts.end(), powerImpacts.begin(), powerImpacts.end());
-  powerImpacts.clear();
   if (playing)
     soundImpacts(impacts);
   if (!breakGraphReady)
@@ -1421,7 +1416,7 @@ void VulkanRenderer::gatherLiveLoads() {
     int holding = 0;
     for (const PhysicsRest &rest : rests)
       holding += rest.normal.y >= kSupportFacing;
-    // What the power holds weighs nothing on what it touches.
+    // What the physics gun holds weighs nothing on what it touches.
     if (mass <= 0.0f || holding == 0 || id == heldBody.value)
       continue;
     for (const PhysicsRest &rest : rests)
@@ -1499,20 +1494,4 @@ void VulkanRenderer::appendPieceLines(SceneEntryRef ref) {
              kCutColor});
       }
   }
-}
-
-void VulkanRenderer::queueBulletSplit(int p, glm::vec3 point, glm::vec3 push) {
-  const BreakPiece &piece = breakPieces[p];
-  const Breakable &object = breakables[piece.object];
-  if (!piece.alive || object.pattern == FracturePattern::None ||
-      pieceSize(*piece.shape) < 2.0f * kSmallestPiece || runtimePieces >= kRuntimePieceBudget)
-    return;
-  for (const PendingSplit &queued : pendingSplits)
-    if (queued.piece == p)
-      return;
-  // splitPiece cuts 4 sqrt(impulse / what it holds) pieces: about six.
-  const float holds = splitImpulse(piece.shape->volume, object.strength);
-  const PhysicsPose world = pieceWorld(piece);
-  const glm::quat toLocal = glm::conjugate(world.rotation);
-  pendingSplits.push_back({p, toLocal * (point - world.position), toLocal * push, 2.25f * holds});
 }

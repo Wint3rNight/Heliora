@@ -192,8 +192,6 @@ std::optional<CharacterClipData> importClip(const CharacterClip &entry,
   data.start = entry.start;
   data.end = entry.end;
   data.loop = entry.loop;
-  data.hitFrom = entry.hitFrom;
-  data.hitTo = entry.hitTo;
   // The clip file's own rig at rest: Mixamo bakes a clip for the character
   // it was downloaded with, whose rest pose can differ from this one's by
   // 30 degrees at the shoulders (Ganfaul's against Remy's), so keys are
@@ -311,7 +309,7 @@ std::optional<CharacterAsset> importCharacter(const CharacterDescription &descri
   }
   computeBounds(asset);
   for (const CharacterClip &entry : description.clips)
-    asset.library.slotFor(entry.slot, entry.stance) = importClip(entry, asset);
+    asset.library.slotFor(entry.slot) = importClip(entry, asset);
   const size_t loaded = std::count_if(asset.library.clips.begin(), asset.library.clips.end(),
                                       [](const auto &c) { return c.has_value(); });
   size_t vertices = 0, triangles = 0, textured = 0;

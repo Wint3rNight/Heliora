@@ -188,75 +188,25 @@ TEST(broken_tuning_and_variants_say_what_and_where) {
   CHECK(contains(errorFor("model = a.fbx\n[tuning]\njust words\n"), "line 3"));
 }
 
-TEST(a_clip_can_belong_to_a_gun_stance) {
-  const CharacterDescription c = parseText(
-      "model = m.fbx\n[clip]\nslot = idle\nfile = idle.fbx\n"
-      "[clip]\nslot = idle\nstance = rifle\nfile = rifle idle.fbx\n"
-      "[clip]\nslot = aim_idle\nstance = rifle\nfile = rifle aiming.fbx\n"
-      "[clip]\nslot = reload\nstance = rifle\nfile = reload.fbx\n");
-  CHECK(c.clip(ClipSlot::Idle) && c.clip(ClipSlot::Idle)->file == "idle.fbx");
-  const CharacterClip *rifle = c.clip(ClipSlot::Idle, Stance::Rifle);
-  CHECK(rifle && rifle->file == "rifle idle.fbx");
-  CHECK(!c.clip(ClipSlot::Idle, Stance::Pistol));
-  CHECK(c.clip(ClipSlot::AimIdle, Stance::Rifle) != nullptr);
-  const CharacterClip *reload = c.clip(ClipSlot::Reload, Stance::Rifle);
-  CHECK(reload && !reload->loop); // a reload happens once
-  // Written and read back the same.
-  CHECK(parseText(CharacterIO::write(c)) == c);
-}
-
-TEST(a_slot_twice_in_one_stance_or_an_unknown_stance_is_an_error) {
-  CHECK(contains(errorFor("model = m.fbx\n[clip]\nslot = idle\nstance = pistol\nfile = a.fbx\n"
-                          "[clip]\nslot = idle\nstance = pistol\nfile = b.fbx\n"),
+TEST(a_slot_given_twice_is_an_error) {
+  CHECK(contains(errorFor("model = m.fbx\n[clip]\nslot = idle\nfile = a.fbx\n"
+                          "[clip]\nslot = idle\nfile = b.fbx\n"),
                  "twice"));
-  CHECK(contains(errorFor("model = m.fbx\n[clip]\nslot = idle\nstance = bow\nfile = a.fbx\n"),
-                 "stance"));
-  CHECK(std::string(stanceName(Stance::Pistol)) == "pistol");
-  CHECK(stanceFromName("rifle") == Stance::Rifle);
-  // Carried relaxed, not aiming: their own clips.
-  CHECK(stanceFromName("rifle_carry") == Stance::RifleCarry);
-  CHECK(stanceFromName("pistol_carry") == Stance::PistolCarry);
-  CHECK(std::string(stanceName(Stance::RifleCarry)) == "rifle_carry");
-  CHECK(!stanceFromName("bow"));
 }
 
-TEST(setting_a_stances_clip_leaves_the_unarmed_one_alone) {
-  CharacterDescription c = parseText("model = m.fbx\n[clip]\nslot = idle\nfile = idle.fbx\n");
-  CharacterClip pistolIdle;
-  pistolIdle.slot = ClipSlot::Idle;
-  pistolIdle.stance = Stance::Pistol;
-  pistolIdle.file = "pistol idle.fbx";
-  c.setClip(pistolIdle);
-  CHECK(c.clips.size() == 2);
-  CHECK(c.clip(ClipSlot::Idle)->file == "idle.fbx");
-  c.removeClip(ClipSlot::Idle, Stance::Pistol);
-  CHECK(c.clips.size() == 1);
-  CHECK(c.clip(ClipSlot::Idle) != nullptr);
-}
-
-TEST(death_and_hit_slots_read_as_one_shots) {
-  const CharacterDescription d = parseText(
-      "model = m.fbx\n[clip]\nslot = death_front\nfile = a.fbx\n[clip]\nslot = hit\nfile = b.fbx\n");
-  CHECK(d.clips.size() == 2);
-  if (d.clips.size() == 2) {
-    CHECK(d.clips[0].slot == ClipSlot::DeathFront && !d.clips[0].loop);
-    CHECK(d.clips[1].slot == ClipSlot::Hit && !d.clips[1].loop);
+TEST(the_shipped_character_files_read) {
+  // A clip slot or key the parser no longer knows makes the whole file
+  // fail, and the game falls back to the capsule.
+  for (const char *name : {"ganfaul", "remy"}) {
+    const std::string path =
+        std::string(HELIORA_SOURCE_DIR) + "/Resources/Characters/" + name + ".character";
+    std::string error;
+    try {
+      const CharacterDescription c = CharacterIO::loadFromFile(path);
+      CHECK(c.clip(ClipSlot::Idle) != nullptr);
+    } catch (const std::exception &e) {
+      error = e.what();
+    }
+    CHECK(error.empty());
   }
-}
-
-TEST(a_blows_clip_says_when_it_can_hit) {
-  const CharacterDescription c = parseText(
-      "model = a.fbx\n[clip]\nslot = attack_1\nfile = b.fbx\nstart = 0.25\nend = 0.85\n"
-      "hit_from = 0.52\nhit_to = 0.67\n");
-  CHECK(c.clips.size() == 1);
-  if (c.clips.size() != 1)
-    return;
-  CHECK_NEAR(c.clips[0].hitFrom, 0.52, 1e-6);
-  CHECK_NEAR(c.clips[0].hitTo, 0.67, 1e-6);
-  CHECK(!c.clips[0].loop); // a blow happens once
-  std::istringstream again(CharacterIO::write(c));
-  CHECK(CharacterIO::parse(again, "again.character").clips == c.clips);
-  // Without them: none (the game's own timing stands).
-  CHECK(parseText("model = a.fbx\n[clip]\nslot = idle\nfile = b.fbx\n").clips[0].hitFrom < 0.0f);
-  CHECK(contains(errorFor("model = a.fbx\n[clip]\nslot = attack_1\nfile = b.fbx\nhit_from = soon\n"), "hit_from"));
 }

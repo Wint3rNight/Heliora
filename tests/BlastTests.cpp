@@ -28,48 +28,11 @@ TEST(overpressure_follows_kinney_and_graham) {
   CHECK_NEAR(scaledDistance(8.0f, 8.0f), 4.0, 1e-5); // 8 m from 8 kg: Z = 8 / 2
 }
 
-TEST(a_grenades_blast_hurts_people_only_close) {
-  // The M67's 184 g of Comp B: 0.243 kg of TNT. Lungs (207 kPa) only
-  // within about a metre and a half, eardrums (34 kPa) within about 3 m.
-  const float w = 0.184f * tntEquivalent(Explosive::CompB, 1e5f, false);
-  auto at = [&](float metres) { return peakOverpressure(scaledDistance(metres, w)); };
-  CHECK(at(1.0f) > kLungDamage);
-  CHECK(at(2.0f) < kLungDamage);
-  CHECK(at(2.5f) > kEardrumRupture);
-  CHECK(at(3.5f) < kEardrumRupture);
-}
-
 TEST(the_push_falls_off_with_mass_and_facing_area) {
   // dv = Cd A I / m (Glasstone and Dolan's drag form).
   CHECK_NEAR(blastPush(1.2f, 0.5f, 100.0f, 30.0f), 1.2 * 0.5 * 100.0 / 30.0, 1e-5);
   CHECK(blastPush(1.2f, 0.5f, 100.0f, 60.0f) < blastPush(1.2f, 0.5f, 100.0f, 30.0f));
   CHECK_NEAR(blastPush(1.2f, 0.5f, 100.0f, 0.0f), 0.0, 1e-6); // static: nothing
-}
-
-TEST(gurney_gives_the_fragments_their_start_speed) {
-  // A sphere: v = sqrt(2E) / sqrt(M/C + 3/5).
-  CHECK_NEAR(gurneySphere(0.184f, 0.14f, kGurneyCompB),
-             kGurneyCompB / std::sqrt(0.14 / 0.184 + 0.6), 1e-3);
-  CHECK(gurneySphere(0.184f, 0.28f, kGurneyCompB) < gurneySphere(0.184f, 0.14f, kGurneyCompB));
-}
-
-TEST(the_m67s_fragments_make_a_casualty_half_the_time_at_15_m) {
-  // The count is fitted to the M67's documented casualty radius (half the
-  // people standing at 15 m hit); its 5 m kill radius then comes out by
-  // itself as nearly certain hits.
-  const FragmentSpread m67 = fitFragments(kM67);
-  CHECK_NEAR(casualtyChance(m67, kM67, 15.0f), 0.5, 0.01);
-  CHECK(casualtyChance(m67, kM67, 5.0f) > 0.99f);
-  CHECK(casualtyChance(m67, kM67, 30.0f) < 0.2f);
-  // The fragments add up to the case.
-  CHECK_NEAR(m67.count * m67.mass, kM67.caseMass, 1e-3 * kM67.caseMass);
-}
-
-TEST(a_fragment_slows_with_distance_and_a_heavier_one_slows_less) {
-  const float v0 = gurneySphere(kM67.charge, kM67.caseMass, kGurneyCompB);
-  CHECK_NEAR(fragmentSpeed(v0, 0.001f, 0.0f), v0, 1e-3);
-  CHECK(fragmentSpeed(v0, 0.001f, 20.0f) < fragmentSpeed(v0, 0.001f, 10.0f));
-  CHECK(fragmentSpeed(v0, 0.004f, 20.0f) > fragmentSpeed(v0, 0.001f, 20.0f));
 }
 
 TEST(impulse_and_duration_agree_with_the_overpressure) {
@@ -87,16 +50,6 @@ TEST(impulse_and_duration_agree_with_the_overpressure) {
   CHECK_NEAR(positiveDuration(5.0f, 8.0f), 2.0 * positiveDuration(5.0f, 1.0f), 1e-6);
 }
 
-TEST(a_grenade_thrown_at_45_degrees_reaches_the_documented_distance) {
-  // 18.5 m/s (Fu Jen 2008) at 45 degrees with air drag reaches about 35 m
-  // (FM 3-23.30), less than the 34.9 m of no drag.
-  const float range = throwRange(18.5f, 0.785398f, 1.5f);
-  CHECK(range > 30.0f && range < 36.5f);
-  // The fuse: 4 to 5 s whatever the dice say.
-  CHECK_NEAR(fuseTime(0.0f), 4.0, 1e-6);
-  CHECK_NEAR(fuseTime(1.0f), 5.0, 1e-6);
-}
-
 TEST(a_reflected_blast_is_two_to_eight_times_the_side_on) {
   // Rankine-Hugoniot: a weak wave doubles off a wall, a strong one up to
   // eight times.
@@ -105,14 +58,13 @@ TEST(a_reflected_blast_is_two_to_eight_times_the_side_on) {
   CHECK(reflectionFactor(2e5f) > reflectionFactor(2e4f));
 }
 
-TEST(a_block_of_c4_is_more_than_a_grenades_blast) {
-  // The M112: 0.57 kg of C-4; a contact charge, no case.
-  CHECK_NEAR(kM112.charge, 0.57, 1e-6);
-  CHECK_NEAR(kM112.caseMass, 0.0, 1e-9);
+TEST(a_block_of_c4_is_more_than_its_mass_of_tnt) {
+  // The M112: 0.57 kg of C-4, worth more TNT than it weighs.
+  CHECK_NEAR(kM112.mass, 0.57, 1e-6);
   CHECK(kM112.explosive == Explosive::C4);
-  const float block = kM112.charge * tntEquivalent(Explosive::C4, 1e5f, false);
-  const float grenade = kM67.charge * tntEquivalent(Explosive::CompB, 1e5f, false);
-  CHECK(peakOverpressure(scaledDistance(2.0f, block)) > peakOverpressure(scaledDistance(2.0f, grenade)));
+  const float block = kM112.mass * tntEquivalent(Explosive::C4, 1e5f, false);
+  CHECK(block > kM112.mass);
+  CHECK(peakOverpressure(scaledDistance(2.0f, block)) > peakOverpressure(scaledDistance(2.0f, kM112.mass)));
 }
 
 TEST(tnt_smokes_darkest_c4_lightest) {

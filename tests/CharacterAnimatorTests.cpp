@@ -699,463 +699,63 @@ TEST(the_controllers_walk_speed_plays_only_the_walk) {
 
 namespace {
 
-void putIn(AnimationLibrary &library, Stance stance, ClipSlot slot, CharacterClipData data) {
-  library.stanceClips[static_cast<size_t>(stance) - 1][static_cast<size_t>(slot)] = std::move(data);
-}
-
-AnimatorInput inStance(Stance stance, float speed = 0.0f) {
-  AnimatorInput in = moving(speed);
-  in.stance = stance;
-  return in;
-}
-
-} // namespace
-
-TEST(a_gun_stance_plays_its_own_clips) {
-  const Skeleton s = rig();
-  AnimationLibrary l = fullLibrary();
-  putIn(l, Stance::Rifle, ClipSlot::Idle, marker(30, 2.0f, 0.0f, true));
-  CharacterAnimator a(s, l, 1.0f);
-  runFor(a, inStance(Stance::Rifle), 1.0f);
-  CHECK_NEAR(hipsDegrees(a), 30.0, 0.5);
-  runFor(a, inStance(Stance::Unarmed), 1.0f);
-  CHECK_NEAR(hipsDegrees(a), 0.0, 0.5);
-}
-
-TEST(a_stance_missing_a_move_keeps_to_its_own_moves_then_the_unarmed_ones) {
-  // The rifle has an idle and a walk: walking backwards it walks forward
-  // with the rifle (the arms keep holding it); a jump is the unarmed jump,
-  // not the rifle's idle.
-  const Skeleton s = rig();
-  AnimationLibrary l = fullLibrary();
-  putIn(l, Stance::Rifle, ClipSlot::Idle, marker(30, 2.0f, 0.0f, true));
-  putIn(l, Stance::Rifle, ClipSlot::WalkForward, marker(50, 1.0f, 1.5f, true));
-  CharacterAnimator a(s, l, 1.0f);
-  AnimatorInput back = inStance(Stance::Rifle, 1.5f);
-  back.aiming = true;
-  back.direction = glm::vec2(0.0f, -1.0f);
-  runFor(a, back, 1.0f);
-  CHECK_NEAR(hipsDegrees(a), 50.0, 0.5);
-  AnimatorInput up = inTheAir(3.0f);
-  up.stance = Stance::Rifle;
-  CharacterAnimator b(s, l, 1.0f);
-  runFor(b, inStance(Stance::Rifle), 0.5f);
-  runFor(b, up, 0.5f);
-  CHECK(b.state() == AnimState::Jump);
-  CHECK_NEAR(hipsDegrees(b), 140.0, 0.5);
-}
-
-TEST(changing_stance_eases_from_the_old_pose) {
-  const Skeleton s = rig();
-  AnimationLibrary l = fullLibrary();
-  putIn(l, Stance::Pistol, ClipSlot::Idle, marker(40, 2.0f, 0.0f, true));
-  AnimatorTuning tuning;
-  tuning.stanceFade = 0.3f;
-  CharacterAnimator a(s, l, 1.0f, tuning);
-  runFor(a, inStance(Stance::Unarmed), 1.0f);
-  a.update(inStance(Stance::Pistol), kDt);
-  CHECK(hipsDegrees(a) < 5.0f); // still nearly the old pose
-  runFor(a, inStance(Stance::Pistol), 0.3f);
-  CHECK_NEAR(hipsDegrees(a), 40.0, 0.5);
-}
-
-TEST(aiming_still_in_a_stance_plays_its_aim_idle) {
-  const Skeleton s = rig();
-  AnimationLibrary l = fullLibrary();
-  putIn(l, Stance::Rifle, ClipSlot::Idle, marker(30, 2.0f, 0.0f, true));
-  putIn(l, Stance::Rifle, ClipSlot::AimIdle, marker(35, 2.0f, 0.0f, true));
-  CharacterAnimator a(s, l, 1.0f);
-  AnimatorInput aim = inStance(Stance::Rifle);
-  aim.aiming = true;
-  runFor(a, aim, 1.0f);
-  CHECK_NEAR(hipsDegrees(a), 35.0, 0.5);
-  // Without one, the plain idle.
-  AnimationLibrary plain = fullLibrary();
-  putIn(plain, Stance::Rifle, ClipSlot::Idle, marker(30, 2.0f, 0.0f, true));
-  CharacterAnimator b(s, plain, 1.0f);
-  runFor(b, aim, 1.0f);
-  CHECK_NEAR(hipsDegrees(b), 30.0, 0.5);
-}
-
-namespace {
-
-// The test rig with a spine above the hips and a right shoulder on it, for
-// what plays on the upper body and the arms.
-Skeleton rigWithSpine() {
+// A spine with a right arm on it: shoulder, elbow and wrist 0.3 m apart,
+// hanging down.
+Skeleton armRig() {
   Skeleton s = rig();
-  Bone spine;
-  spine.name = "mixamorig:Spine";
-  spine.parent = 1;
-  spine.bind.translation = glm::vec3(0.0f, 0.1f, 0.0f);
-  s.bones.push_back(spine);
-  Bone shoulder;
-  shoulder.name = "mixamorig:RightShoulder";
-  shoulder.parent = 2;
-  shoulder.bind.translation = glm::vec3(-0.1f, 0.3f, 0.0f);
-  s.bones.push_back(shoulder);
+  auto add = [&](const char *name, int parent, glm::vec3 at) {
+    Bone b;
+    b.name = name;
+    b.parent = parent;
+    b.bind.translation = at;
+    s.bones.push_back(b);
+  };
+  add("mixamorig:Spine", 1, {0.0f, 0.4f, 0.0f});
+  add("mixamorig:RightArm", 2, {-0.2f, 0.0f, 0.0f});
+  add("mixamorig:RightForeArm", 3, {0.0f, -0.3f, 0.0f});
+  add("mixamorig:RightHand", 4, {0.0f, -0.3f, 0.0f});
   return s;
 }
 
-// Turns the spine and the shoulder by their own angles about x, the hips
-// not at all: a gun stance's pose.
-CharacterClipData armMarker(float spineDegrees, float shoulderDegrees) {
-  CharacterClipData d;
-  d.loop = true;
-  d.clip.duration = 2.0f;
-  d.clip.tracks.resize(4);
-  const glm::vec3 x(1, 0, 0);
-  const glm::quat spine = glm::angleAxis(glm::radians(spineDegrees), x);
-  const glm::quat shoulder = glm::angleAxis(glm::radians(shoulderDegrees), x);
-  d.clip.tracks[2].rotations = {{0.0f, spine}, {2.0f, spine}};
-  d.clip.tracks[3].rotations = {{0.0f, shoulder}, {2.0f, shoulder}};
-  return d;
-}
-
-float shoulderDegrees(const CharacterAnimator &a) {
-  const glm::quat q = a.pose().local[3].rotation;
-  return glm::degrees(2.0f * std::acos(std::min(1.0f, std::abs(q.w))));
-}
-
-// Turns the spine by its own angle about x, the hips not at all.
-CharacterClipData spineMarker(float degrees, float duration) {
-  CharacterClipData d;
-  d.loop = false;
-  d.clip.duration = duration;
-  d.clip.tracks.resize(3);
-  const glm::quat turn = glm::angleAxis(glm::radians(degrees), glm::vec3(1, 0, 0));
-  d.clip.tracks[2].rotations = {{0.0f, turn}, {duration, turn}};
-  return d;
-}
-
-float spineDegrees(const CharacterAnimator &a) {
-  const glm::quat q = a.pose().local[2].rotation;
-  return glm::degrees(2.0f * std::acos(std::min(1.0f, std::abs(q.w))));
-}
-
 } // namespace
 
-TEST(a_reload_plays_on_the_upper_body_and_eases_in_and_out) {
-  const Skeleton s = rigWithSpine();
-  AnimationLibrary l = fullLibrary();
-  putIn(l, Stance::Rifle, ClipSlot::Idle, marker(30, 2.0f, 0.0f, true));
-  putIn(l, Stance::Rifle, ClipSlot::Reload, spineMarker(45, 2.0f));
+TEST(the_arm_reaches_for_what_the_physics_gun_holds_and_lets_go) {
+  const Skeleton s = armRig();
+  AnimationLibrary l;
   CharacterAnimator a(s, l, 1.0f);
-  AnimatorInput in = inStance(Stance::Rifle);
-  runFor(a, in, 1.0f);
-  CHECK_NEAR(spineDegrees(a), 0.0, 0.5);
-  in.reload = 0.5f; // half way through
-  a.update(in, kDt);
-  CHECK_NEAR(spineDegrees(a), 45.0, 0.5);
-  CHECK_NEAR(hipsDegrees(a), 30.0, 0.5); // the legs and hips keep the idle
-  in.reload = 0.02f; // just starting: easing in
-  a.update(in, kDt);
-  CHECK(spineDegrees(a) > 1.0f && spineDegrees(a) < 44.0f);
-  in.reload = -1.0f; // done
-  a.update(in, kDt);
-  CHECK_NEAR(spineDegrees(a), 0.0, 0.5);
-}
-
-TEST(crouching_in_a_stance_without_crouch_clips_uses_the_unarmed_crouch) {
-  // The pistol pack has no crouch: crouched with the pistol, the legs are
-  // the unarmed crouch's, not the pistol's standing idle.
-  const Skeleton s = rig();
-  AnimationLibrary l = fullLibrary();
-  putIn(l, Stance::Pistol, ClipSlot::Idle, marker(40, 2.0f, 0.0f, true));
-  CharacterAnimator a(s, l, 1.0f);
-  AnimatorInput crouched = inStance(Stance::Pistol);
-  crouched.crouched = true;
-  runFor(a, crouched, 1.0f);
-  CHECK(a.state() == AnimState::Crouch);
-  CHECK_NEAR(hipsDegrees(a), 170.0, 0.5);
-  // Walking crouched too.
-  crouched.speed = 1.0f;
-  runFor(a, crouched, 1.0f);
-  CHECK_NEAR(hipsDegrees(a), 175.0, 0.5);
-}
-
-TEST(crouching_with_a_gun_but_no_gun_crouch_takes_only_the_arms_from_the_gun) {
-  // The legs, hips and spine the unarmed crouch's, the arms the pistol's
-  // (its idle), so the gun stays up without the standing spine hunching
-  // over crouched hips.
-  const Skeleton s = rigWithSpine();
-  AnimationLibrary l = fullLibrary();
-  putIn(l, Stance::Pistol, ClipSlot::Idle, armMarker(30, 45));
-  CharacterAnimator a(s, l, 1.0f);
-  AnimatorInput crouched = inStance(Stance::Pistol);
-  crouched.crouched = true;
-  runFor(a, crouched, 1.0f);
-  CHECK_NEAR(hipsDegrees(a), 170.0, 0.5);
-  CHECK_NEAR(spineDegrees(a), 0.0, 0.5);
-  CHECK_NEAR(shoulderDegrees(a), 45.0, 0.5);
-  // A stance with its own crouch plays it whole.
-  AnimationLibrary own = l;
-  putIn(own, Stance::Pistol, ClipSlot::CrouchIdle, marker(60, 1.0f, 0.0f, true));
-  CharacterAnimator b(s, own, 1.0f);
-  runFor(b, crouched, 1.0f);
-  CHECK_NEAR(hipsDegrees(b), 60.0, 0.5);
-  CHECK_NEAR(shoulderDegrees(b), 0.0, 0.5);
-}
-
-TEST(in_the_air_with_a_gun_the_arms_keep_holding_it) {
-  // No rifle jump: the unarmed jump, the rifle's arms (its aim idle while
-  // aiming) over it.
-  const Skeleton s = rigWithSpine();
-  AnimationLibrary l = fullLibrary();
-  putIn(l, Stance::Rifle, ClipSlot::Idle, armMarker(10, 20));
-  putIn(l, Stance::Rifle, ClipSlot::AimIdle, armMarker(15, 50));
-  CharacterAnimator a(s, l, 1.0f);
-  runFor(a, inStance(Stance::Rifle), 0.5f);
-  AnimatorInput up = inTheAir(3.0f);
-  up.stance = Stance::Rifle;
-  up.aiming = true;
-  runFor(a, up, 0.5f);
-  CHECK(a.state() == AnimState::Jump);
-  CHECK_NEAR(hipsDegrees(a), 140.0, 0.5);
-  CHECK_NEAR(spineDegrees(a), 0.0, 0.5);
-  CHECK_NEAR(shoulderDegrees(a), 50.0, 0.5);
-}
-
-TEST(a_reload_plays_its_guns_clip_while_the_body_moves_unarmed) {
-  // Carrying the rifle relaxed (the unarmed moves), a reload still plays
-  // the rifle's reload on the upper body.
-  const Skeleton s = rigWithSpine();
-  AnimationLibrary l = fullLibrary();
-  putIn(l, Stance::Rifle, ClipSlot::Reload, spineMarker(45, 2.0f));
-  CharacterAnimator a(s, l, 1.0f);
-  AnimatorInput in = moving(0.0f);
+  AnimatorInput in;
+  in.reaching = true;
+  in.reachTarget = glm::vec3(-0.2f, 1.4f, 0.45f); // in front of the shoulder
   runFor(a, in, 0.5f);
-  in.reload = 0.5f;
-  in.reloadStance = Stance::Rifle;
-  a.update(in, kDt);
-  CHECK_NEAR(spineDegrees(a), 45.0, 0.5);
-  CHECK_NEAR(hipsDegrees(a), 0.0, 0.5); // the unarmed idle's hips
-}
-
-TEST(carrying_a_pistol_relaxed_a_jump_keeps_the_gun_arm_hanging) {
-  // The unarmed jump flings the arms; with a gun in the right hand that arm
-  // keeps the unarmed idle's hang, the rest jumps as it would.
-  const Skeleton s = rigWithSpine();
-  AnimationLibrary l = fullLibrary();
-  l.slotFor(ClipSlot::Idle, Stance::Unarmed) = armMarker(0, 10);
-  l.slotFor(ClipSlot::Jump, Stance::Unarmed) = armMarker(20, 80);
-  CharacterAnimator a(s, l, 1.0f);
-  AnimatorInput standing = moving(0.0f);
-  standing.gunInRightHand = true;
-  runFor(a, standing, 0.5f);
-  AnimatorInput up = inTheAir(3.0f);
-  up.gunInRightHand = true;
-  runFor(a, up, 0.5f);
-  CHECK(a.state() == AnimState::Jump);
-  CHECK_NEAR(spineDegrees(a), 20.0, 0.5);
-  CHECK_NEAR(shoulderDegrees(a), 10.0, 0.5);
-  // Empty-handed, the arm goes with the jump.
-  CharacterAnimator b(s, l, 1.0f);
-  runFor(b, moving(0.0f), 0.5f);
-  runFor(b, inTheAir(3.0f), 0.5f);
-  CHECK_NEAR(shoulderDegrees(b), 80.0, 0.5);
-}
-
-TEST(a_stance_with_only_an_idle_walks_and_runs_with_the_unarmed_moves) {
-  // A pistol carried at the side: its own idle standing, but walking it
-  // takes the unarmed walk (its idle would slide the feet), and a carry
-  // with its own walk plays that.
-  const Skeleton s = rigWithSpine();
-  AnimationLibrary l = fullLibrary();
-  putIn(l, Stance::PistolCarry, ClipSlot::Idle, armMarker(5, 25));
-  CharacterAnimator a(s, l, 1.0f);
-  runFor(a, inStance(Stance::PistolCarry), 1.0f);
-  CHECK_NEAR(shoulderDegrees(a), 25.0, 0.5);
-  runFor(a, inStance(Stance::PistolCarry, 1.5f), 1.0f);
-  CHECK(a.clipWeight(ClipSlot::WalkForward) > 0.5f);
-  CHECK_NEAR(shoulderDegrees(a), 0.0, 0.5); // the unarmed walk's arm, not the idle's
-  putIn(l, Stance::RifleCarry, ClipSlot::Idle, armMarker(5, 25));
-  CharacterClipData walk = armMarker(10, 40);
-  walk.rootMotion = marker(0, 2.0f, 1.5f, true).rootMotion; // walking at 1.5 m/s
-  putIn(l, Stance::RifleCarry, ClipSlot::WalkForward, walk);
-  CharacterAnimator b(s, l, 1.0f);
-  runFor(b, inStance(Stance::RifleCarry, 1.5f), 1.0f);
-  CHECK_NEAR(shoulderDegrees(b), 40.0, 1.0);
+  const glm::vec3 hand(modelSpace(s, a.pose())[5][3]);
+  CHECK(glm::distance(hand, in.reachTarget) < 0.02f);
+  // Let go: back to hanging once the fade is over.
+  in.reaching = false;
+  runFor(a, in, 0.5f);
+  const glm::vec3 hanging(modelSpace(s, a.pose())[5][3]);
+  CHECK(glm::distance(hanging, glm::vec3(-0.2f, 0.8f, 0.0f)) < 0.02f);
 }
 
 TEST(a_looping_clip_trimmed_to_a_stretch_loops_inside_it) {
-  // The pistol's relaxed idle is the end of a longer clip: aiming for its
-  // first second, lowered for its second. Trimmed to the second, it never
-  // shows the first, however long it loops.
-  const Skeleton s = rigWithSpine();
-  AnimationLibrary l = fullLibrary();
+  // An idle that is the end of a longer clip: one pose for its first
+  // second, another for its second. Trimmed to the second, it never shows
+  // the first, however long it loops.
+  const Skeleton s = rig();
+  AnimationLibrary l;
   CharacterClipData idle;
   idle.loop = true;
   idle.clip.duration = 2.0f;
-  idle.clip.tracks.resize(4);
-  const glm::quat up = glm::angleAxis(glm::radians(80.0f), glm::vec3(1, 0, 0));
-  const glm::quat down = glm::angleAxis(glm::radians(10.0f), glm::vec3(1, 0, 0));
-  idle.clip.tracks[3].rotations = {{0.0f, up}, {0.99f, up}, {1.0f, down}, {2.0f, down}};
+  idle.clip.tracks.resize(2);
+  const glm::quat up = glm::angleAxis(glm::radians(80.0f), kUp);
+  const glm::quat down = glm::angleAxis(glm::radians(10.0f), kUp);
+  idle.clip.tracks[1].rotations = {{0.0f, up}, {0.99f, up}, {1.0f, down}, {2.0f, down}};
   idle.start = 1.0f;
   idle.end = 2.0f;
-  putIn(l, Stance::PistolCarry, ClipSlot::Idle, idle);
+  put(l, ClipSlot::Idle, idle);
   CharacterAnimator a(s, l, 1.0f);
-  const AnimatorInput in = inStance(Stance::PistolCarry);
-  runFor(a, in, 0.5f);
+  runFor(a, moving(0.0f), 0.5f);
   for (int i = 0; i < 300; ++i) { // 2.5 s of looping, every frame checked
-    a.update(in, kDt);
-    CHECK(shoulderDegrees(a) < 12.0f);
+    a.update(moving(0.0f), kDt);
+    CHECK(hipsDegrees(a) < 12.0f);
   }
-}
-
-TEST(dying_plays_the_death_clip_once_and_stays_down) {
-  const Skeleton s = rigWithSpine();
-  AnimationLibrary l = fullLibrary();
-  CharacterClipData death;
-  death.loop = false;
-  death.clip.duration = 1.0f;
-  death.clip.tracks.resize(2);
-  const glm::quat lying = glm::angleAxis(glm::radians(80.0f), glm::vec3(1, 0, 0));
-  death.clip.tracks[1].rotations = {{0.0f, glm::quat(1, 0, 0, 0)}, {1.0f, lying}};
-  put(l, ClipSlot::DeathFront, death);
-  CharacterAnimator a(s, l, 1.0f);
-  runFor(a, moving(0.0f), 0.5f);
-  AnimatorInput dead = moving(2.0f); // whatever the body does, he's down
-  dead.dead = true;
-  dead.deathClip = ClipSlot::DeathFront;
-  runFor(a, dead, 3.0f);
-  CHECK(a.state() == AnimState::Dead);
-  CHECK_NEAR(hipsDegrees(a), 80.0, 0.5); // the clip's end, held
-  // Brought back (a respawn): standing again.
-  runFor(a, moving(0.0f), 1.0f);
-  CHECK(a.state() == AnimState::Locomotion);
-  CHECK_NEAR(hipsDegrees(a), 0.0, 0.5);
-}
-
-TEST(a_hit_flinches_the_upper_body_and_fades) {
-  const Skeleton s = rigWithSpine();
-  AnimationLibrary l = fullLibrary();
-  put(l, ClipSlot::Hit, spineMarker(30, 0.5f));
-  CharacterAnimator a(s, l, 1.0f);
-  runFor(a, moving(0.0f), 0.5f);
-  AnimatorInput hit = moving(0.0f);
-  hit.hit = true;
-  a.update(hit, kDt);
-  runFor(a, moving(0.0f), 0.2f); // mid-flinch
-  CHECK(spineDegrees(a) > 10.0f);
-  CHECK_NEAR(hipsDegrees(a), 0.0, 0.5); // the legs keep the idle
-  runFor(a, moving(0.0f), 1.0f);
-  CHECK_NEAR(spineDegrees(a), 0.0, 0.5);
-}
-
-TEST(a_throw_plays_on_the_upper_body_by_its_progress) {
-  const Skeleton s = rigWithSpine();
-  AnimationLibrary l = fullLibrary();
-  put(l, ClipSlot::Throw, spineMarker(50, 2.0f));
-  CharacterAnimator a(s, l, 1.0f);
-  AnimatorInput in = moving(0.0f);
-  runFor(a, in, 0.5f);
-  in.throwing = 0.5f;
-  a.update(in, kDt);
-  CHECK_NEAR(spineDegrees(a), 50.0, 0.5);
-  CHECK_NEAR(hipsDegrees(a), 0.0, 0.5); // the legs keep the idle
-  in.throwing = -1.0f;
-  a.update(in, kDt);
-  CHECK_NEAR(spineDegrees(a), 0.0, 0.5);
-}
-
-TEST(a_blow_plays_its_clip_on_the_whole_body_at_the_controllers_time) {
-  const Skeleton s = rigWithSpine();
-  AnimationLibrary l = fullLibrary();
-  put(l, ClipSlot::Attack1, marker(40, 1.0f, 0.0f, false));
-  put(l, ClipSlot::Attack2, marker(-25, 1.0f, 0.0f, false));
-  CharacterAnimator a(s, l, 1.0f);
-  AnimatorInput in = moving(0.0f);
-  runFor(a, in, 0.5f);
-  in.attack = 0;
-  in.attackTime = 0.2f;
-  runFor(a, in, 0.3f); // past its blend in
-  CHECK(a.state() == AnimState::Melee);
-  CHECK_NEAR(hipsDegrees(a), 40.0, 0.5);
-  // The next blow of the combo eases in from this one.
-  in.attack = 1;
-  a.update(in, kDt);
-  CHECK(hipsDegrees(a) > 10.0f); // not snapped
-  runFor(a, in, 0.3f);
-  CHECK_NEAR(hipsDegrees(a), 25.0, 0.5);
-  // No blow: back to standing.
-  in.attack = -1;
-  runFor(a, in, 0.5f);
-  CHECK(a.state() == AnimState::Locomotion);
-  CHECK_NEAR(hipsDegrees(a), 0.0, 0.5);
-}
-
-TEST(blocking_raises_the_guard_on_the_upper_body_and_holds_it_there) {
-  const Skeleton s = rigWithSpine();
-  AnimationLibrary l = fullLibrary();
-  // The guard comes up over 0.4 s; looping, it would drop and come up again.
-  CharacterClipData guard = spineMarker(35, 0.4f);
-  guard.clip.tracks[2].rotations.front().value = glm::quat(1, 0, 0, 0);
-  guard.loop = true;
-  put(l, ClipSlot::Block, guard);
-  CharacterAnimator a(s, l, 1.0f);
-  AnimatorInput in = moving(0.0f);
-  runFor(a, in, 0.5f);
-  in.blocking = true;
-  runFor(a, in, 0.1f);
-  CHECK(spineDegrees(a) > 2.0f && spineDegrees(a) < 25.0f); // on its way up
-  runFor(a, in, 1.05f); // held: up, and staying up
-  CHECK_NEAR(spineDegrees(a), 35.0, 0.5);
-  CHECK_NEAR(hipsDegrees(a), 0.0, 0.5);
-  in.blocking = false;
-  runFor(a, in, 0.3f);
-  CHECK_NEAR(spineDegrees(a), 0.0, 0.5);
-}
-
-TEST(a_parry_plays_once_on_the_upper_body_and_gives_way_to_the_guard_if_held) {
-  const Skeleton s = rigWithSpine();
-  AnimationLibrary l = fullLibrary();
-  // The swat: up to 50 degrees by 0.2 s, held to 0.6 s, back down by 1 s.
-  CharacterClipData swat = spineMarker(50, 1.0f);
-  const glm::vec3 x(1, 0, 0);
-  const glm::quat up = glm::angleAxis(glm::radians(50.0f), x);
-  swat.clip.tracks[2].rotations = {
-      {0.0f, glm::quat(1, 0, 0, 0)}, {0.2f, up}, {0.6f, up}, {1.0f, glm::quat(1, 0, 0, 0)}};
-  put(l, ClipSlot::Parry, swat);
-  put(l, ClipSlot::Block, spineMarker(35, 0.4f));
-  CharacterAnimator a(s, l, 1.0f);
-  AnimatorInput in = moving(0.0f);
-  runFor(a, in, 0.5f);
-  // A tap: the swat plays through, then nothing.
-  for (float t = 0.0f; t < 0.4f; t += kDt) {
-    in.parry = t;
-    a.update(in, kDt);
-  }
-  CHECK_NEAR(spineDegrees(a), 50.0, 1.0);
-  CHECK_NEAR(hipsDegrees(a), 0.0, 0.5); // the legs keep the idle
-  for (float t = 0.4f; t < 1.2f; t += kDt) {
-    in.parry = t;
-    a.update(in, kDt);
-  }
-  in.parry = -1.0f;
-  a.update(in, kDt);
-  CHECK_NEAR(spineDegrees(a), 0.0, 0.5);
-  // Held: once the swat is up, it gives way to the guard, not back down.
-  CharacterAnimator b(s, l, 1.0f);
-  AnimatorInput held = moving(0.0f);
-  runFor(b, held, 0.5f);
-  held.blocking = true;
-  for (float t = 0.0f; t < 1.0f; t += kDt) {
-    held.parry = t;
-    b.update(held, kDt);
-  }
-  CHECK_NEAR(spineDegrees(b), 35.0, 0.5);
-}
-
-TEST(a_hit_flinches_the_torso_and_leaves_the_arms_as_they_were) {
-  const Skeleton s = rigWithSpine();
-  AnimationLibrary l = fullLibrary();
-  put(l, ClipSlot::Hit, armMarker(30, 60)); // the spine and the shoulder
-  CharacterAnimator a(s, l, 1.0f);
-  runFor(a, moving(0.0f), 0.5f);
-  AnimatorInput hit = moving(0.0f);
-  hit.hit = true;
-  a.update(hit, kDt);
-  runFor(a, moving(0.0f), 0.2f);
-  CHECK(spineDegrees(a) > 10.0f);
-  CHECK_NEAR(shoulderDegrees(a), 0.0, 0.5);
 }

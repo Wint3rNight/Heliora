@@ -779,7 +779,7 @@ std::string lowered(std::string text) {
   return text;
 }
 
-enum class Section { Global, Camera, Sun, Fog, Terrain, Forest, Fence, Foliage, Player, Model, Grid, Ring, Character };
+enum class Section { Global, Camera, Sun, Fog, Terrain, Forest, Foliage, Player, Model, Grid, Ring, Character };
 
 // What the parser carries from line to line.
 struct SceneParser {
@@ -792,7 +792,6 @@ struct SceneParser {
   int fogLine = 0;
   int terrainLine = 0;
   int forestLine = 0;
-  std::vector<int> fenceLines;
   std::vector<int> foliageLines;
   // Comment lines wait here for the section below them. The block at the
   // very top is the header instead, if a blank line or a key follows it.
@@ -837,10 +836,6 @@ void openSection(SceneParser &p, const std::string &line, int lineNumber) {
     p.section = Section::Foliage;
     scene.foliage.emplace_back().info.comment = p.takeComment();
     p.foliageLines.push_back(lineNumber);
-  } else if (name == "fence") {
-    p.section = Section::Fence;
-    scene.fences.emplace_back().info.comment = p.takeComment();
-    p.fenceLines.push_back(lineNumber);
   } else if (name == "player") {
     if (scene.player)
       parseError(lineNumber, "only one [player] per scene");
@@ -1019,19 +1014,6 @@ void forestKey(SceneForest &scene, const std::string &key, const std::string &va
     parseError(lineNumber, "unknown forest key '" + key + "'");
 }
 
-// "x z, x z, ..."
-std::vector<glm::vec2> pointList(const std::string &key, const std::string &value, int lineNumber) {
-  std::vector<glm::vec2> points;
-  std::istringstream in(value);
-  std::string point;
-  while (std::getline(in, point, ','))
-    if (!trim(point).empty()) {
-      const std::vector<float> v = numbers(key, point, 2, "points of two numbers, x z", lineNumber);
-      points.emplace_back(v[0], v[1]);
-    }
-  return points;
-}
-
 void foliageKey(SceneFoliage &foliage, const std::string &key, const std::string &value,
                 int lineNumber) {
   FoliageDesc &f = foliage.desc;
@@ -1061,27 +1043,6 @@ void foliageKey(SceneFoliage &foliage, const std::string &key, const std::string
     foliage.lodDistances = glm::vec2(v[0], v[1]);
   } else
     parseError(lineNumber, "unknown foliage key '" + key + "'");
-}
-
-void fenceKey(SceneFence &fence, const std::string &key, const std::string &value,
-              int lineNumber) {
-  FenceDesc &f = fence.desc;
-  if (key == "points")
-    f.points = pointList(key, value, lineNumber);
-  else if (key == "closed") {
-    if (value != "true" && value != "false")
-      parseError(lineNumber, "'closed' is true or false");
-    f.closed = value == "true";
-  }
-  else if (key == "height")
-    f.height = parseFloat(value, lineNumber);
-  else if (key == "post_spacing")
-    f.postSpacing = parseFloat(value, lineNumber);
-  else if (key == "gate") {
-    const std::vector<float> v = numbers(key, value, 3, "three numbers: x z width", lineNumber);
-    f.gates.emplace_back(v[0], v[1], v[2]);
-  } else
-    parseError(lineNumber, "unknown fence key '" + key + "'");
 }
 
 void playerKey(ScenePlayerStart &player, const std::string &key,
@@ -1195,9 +1156,6 @@ void applyKey(SceneParser &p, const std::string &key, const std::string &value,
   case Section::Forest:
     forestKey(*scene.forest, key, value, lineNumber);
     break;
-  case Section::Fence:
-    fenceKey(scene.fences.back(), key, value, lineNumber);
-    break;
   case Section::Foliage:
     foliageKey(scene.foliage.back(), key, value, lineNumber);
     break;
@@ -1247,14 +1205,6 @@ void checkParsedScene(const SceneParser &p, const std::string &path) {
                                std::to_string(p.foliageLines[i]) +
                                ": it needs a 'path', 'spacing' of 0.2 m or more, 'reach' and "
                                "the distances 0 or more, scales above 0 smallest first");
-  }
-  for (size_t i = 0; i < scene.fences.size(); ++i) {
-    const FenceDesc &f = scene.fences[i].desc;
-    if (f.points.size() < 2 || !(f.height > 0.0f) || !(f.postSpacing > 0.2f))
-      throw std::runtime_error("scene parse error, [fence] at line " +
-                               std::to_string(p.fenceLines[i]) +
-                               ": 'points' needs two or more, 'height' above 0, "
-                               "'post_spacing' above 0.2 m");
   }
   for (size_t i = 0; i < scene.models.size(); ++i)
     if (const auto problem = problemWith(scene.models[i]))
@@ -1524,22 +1474,6 @@ std::string write(const SceneDescription &scene) {
     if (foliage.lodDistances != dd.lodDistances)
       writeKey(out, "lod_distances",
                formatFloat(foliage.lodDistances.x) + " " + formatFloat(foliage.lodDistances.y));
-  }
-  for (const SceneFence &fence : scene.fences) {
-    const FenceDesc &f = fence.desc, d;
-    writeHeader(out, fence.info, "fence");
-    std::string line;
-    for (size_t i = 0; i < f.points.size(); ++i)
-      line += std::format("{}{} {}", i == 0 ? "" : ", ", f.points[i].x, f.points[i].y);
-    writeKey(out, "points", line);
-    if (f.closed != d.closed)
-      writeKey(out, "closed", f.closed ? "true" : "false");
-    if (f.height != d.height)
-      writeKey(out, "height", formatFloat(f.height));
-    if (f.postSpacing != d.postSpacing)
-      writeKey(out, "post_spacing", formatFloat(f.postSpacing));
-    for (const glm::vec3 &g : f.gates)
-      writeKey(out, "gate", std::format("{} {} {}", g.x, g.y, g.z));
   }
   // Written whenever there is one: a start at the origin facing -z is still
   // a start.

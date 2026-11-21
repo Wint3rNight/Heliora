@@ -7,7 +7,6 @@ namespace {
 
 constexpr float kAmbient = 101325.0f; // Pa, sea level
 constexpr float kAirDensity = 1.225f; // kg/m^3
-constexpr float kSteelDensity = 7850.0f;
 constexpr float kPi = 3.14159265f;
 
 double sq(double x) { return x * x; }
@@ -68,52 +67,3 @@ float reflectionFactor(float overpressure) {
 float blastPush(float dragCoefficient, float area, float impulse, float mass) {
   return mass > 0.0f ? dragCoefficient * area * impulse / mass : 0.0f;
 }
-
-float gurneySphere(float charge, float caseMass, float gurney) {
-  return gurney / std::sqrt(caseMass / std::max(charge, 1e-6f) + 0.6f);
-}
-
-float fragmentSpeed(float v0, float mass, float range) {
-  if (!(mass > 0.0f))
-    return 0.0f;
-  const float area = 1.5f * std::pow(mass / kSteelDensity, 2.0f / 3.0f);
-  const float k = kAirDensity * 1.0f * area / (2.0f * mass); // per m
-  return v0 * std::exp(-k * std::max(range, 0.0f));
-}
-
-FragmentSpread fitFragments(const CasedCharge &charge) {
-  // Hit at least once with chance 1 - e^-n, n = count A / (4 pi R^2): half
-  // the time at the casualty radius means n = ln 2 there.
-  const float r = charge.casualtyRadius;
-  FragmentSpread spread;
-  spread.count = std::max(1, static_cast<int>(std::lround(std::log(2.0f) * 4.0f * kPi * r * r / kPersonArea)));
-  spread.mass = charge.caseMass / static_cast<float>(spread.count);
-  spread.speed = gurneySphere(charge.charge, charge.caseMass, kGurneyCompB);
-  return spread;
-}
-
-float casualtyChance(const FragmentSpread &spread, const CasedCharge &, float range) {
-  const float r = std::max(range, 0.1f);
-  const float hits = static_cast<float>(spread.count) * kPersonArea / (4.0f * kPi * r * r);
-  return 1.0f - std::exp(-hits);
-}
-
-float throwRange(float speed, float angle, float height) {
-  constexpr float mass = 0.397f, radius = 0.032f, drag = 0.47f;
-  const float k = 0.5f * kAirDensity * drag * kPi * radius * radius / mass; // per m
-  glm::vec2 p(0.0f, height), v(speed * std::cos(angle), speed * std::sin(angle));
-  constexpr float dt = 1.0f / 1000.0f;
-  for (int i = 0; i < 20000; ++i) {
-    const glm::vec2 last = p;
-    const glm::vec2 a = glm::vec2(0.0f, -9.81f) - k * glm::length(v) * v;
-    v += a * dt;
-    p += v * dt;
-    if (p.y <= 0.0f) {
-      const float t = last.y / std::max(last.y - p.y, 1e-6f);
-      return last.x + (p.x - last.x) * t;
-    }
-  }
-  return p.x;
-}
-
-float fuseTime(float dice) { return 4.0f + std::clamp(dice, 0.0f, 1.0f); }

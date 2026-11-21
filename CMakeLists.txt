@@ -150,14 +150,8 @@ set(HELIORA_CORE_SOURCES
         ${CMAKE_CURRENT_SOURCE_DIR}/src/Frustum.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/Rubble.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/Stress.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/Ballistics.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/Bullets.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/HitZones.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/PieceDamage.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/Outliner.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/EditorSelection.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/AssetConvert.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/WeaponParts.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/EffectGeometry.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/Particles.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/Inertialize.cpp
@@ -165,11 +159,9 @@ set(HELIORA_CORE_SOURCES
         ${CMAKE_CURRENT_SOURCE_DIR}/src/AudioMixer.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/Blast.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/SpringKick.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/Powers.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/Melee.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/PhysicsGrab.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/Terrain.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/Scatter.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/Fence.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/Megascans.cpp
 )
 list(REMOVE_ITEM ALL_SOURCES ${HELIORA_CORE_SOURCES})
@@ -224,21 +216,6 @@ endif()
 
 target_link_libraries(${PROJECT_NAME} PRIVATE meshoptimizer imgui_lib)
 
-# tools/weapon_convert (step 1.6): gun models into gun space and parts, run
-# by hand when a gun is added, so it isn't built with everything else:
-# cmake --build build --target weapon_convert
-add_executable(weapon_convert EXCLUDE_FROM_ALL tools/weapon_convert/main.cpp)
-target_include_directories(weapon_convert PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/include)
-target_link_libraries(weapon_convert PRIVATE heliora_core)
-if(TARGET assimp::assimp)
-        target_link_libraries(weapon_convert PRIVATE assimp::assimp)
-else()
-        target_include_directories(weapon_convert PRIVATE ${ASSIMP_INCLUDE_DIRS})
-        target_link_libraries(weapon_convert PRIVATE ${ASSIMP_LIBRARIES})
-endif()
-set_source_files_properties(tools/weapon_convert/main.cpp PROPERTIES COMPILE_OPTIONS "-Wno-missing-field-initializers")
-
 # tools/clip_survey (step 1.6): every animation clip measured and drawn, to
 # pick one for each move; run by hand: cmake --build build --target clip_survey
 add_executable(clip_survey EXCLUDE_FROM_ALL tools/clip_survey/main.cpp src/CharacterImport.cpp)
@@ -284,7 +261,6 @@ add_executable(heliora_tests
         tests/SceneTests.cpp
         tests/TerrainTests.cpp
         tests/ScatterTests.cpp
-        tests/FenceTests.cpp
         tests/MegascansTests.cpp
         tests/SettingsFileTests.cpp
         tests/SkeletonTests.cpp
@@ -295,18 +271,11 @@ add_executable(heliora_tests
         tests/ThumbnailsTests.cpp
         tests/RubbleTests.cpp
         tests/StressTests.cpp
-        tests/BallisticsTests.cpp
-        tests/BulletsTests.cpp
         tests/BlastTests.cpp
         tests/SpringKickTests.cpp
-        tests/PowersTests.cpp
-        tests/MeleeTests.cpp
-        tests/HitZonesTests.cpp
-        tests/PieceDamageTests.cpp
+        tests/PhysicsGrabTests.cpp
         tests/OutlinerTests.cpp
         tests/EditorSelectionTests.cpp
-        tests/AssetConvertTests.cpp
-        tests/WeaponPartsTests.cpp
         tests/EffectGeometryTests.cpp
         tests/ParticlesTests.cpp
         tests/InertializeTests.cpp

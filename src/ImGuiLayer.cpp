@@ -491,7 +491,6 @@ void ImGuiLayer::buildUi(DebugUiContext &ui) {
   drawGizmo(ui);
   drawCrosshair(ui);
   drawPlayPrompt(ui);
-  drawVitals(ui);
   finishSceneEdit(ui);
   drawPrompt(ui);
 }
@@ -513,51 +512,6 @@ void ImGuiLayer::drawCrosshair(const DebugUiContext &ui) const {
 
 // A prompt at the scene's bottom middle, like the crosshair: light with a
 // dark shadow.
-// Health and focus at the scene's bottom left, the reveal's and burst's
-// keys beside them filling as they cool down: light with a dark backing,
-// like the crosshair. A refused power flashes the focus bar.
-void ImGuiLayer::drawVitals(const DebugUiContext &ui) const {
-  if (!ui.vitals || ui.sceneArea.size.x <= 0.0f)
-    return;
-  ImDrawList *draw = ImGui::GetBackgroundDrawList();
-  const float scale = ImGui::GetFontSize() / 13.0f;
-  const float width = 220.0f * scale, height = 9.0f * scale, gap = 6.0f * scale;
-  const ImVec2 corner(ui.sceneArea.origin.x + 24.0f * scale,
-                      ui.sceneArea.origin.y + ui.sceneArea.size.y - 24.0f * scale);
-  const ImU32 backing = IM_COL32(0, 0, 0, 150);
-  auto bar = [&](float y, float share, ImU32 fill, ImU32 outline) {
-    const ImVec2 lo(corner.x, y), hi(corner.x + width, y + height);
-    draw->AddRectFilled(ImVec2(lo.x - 1.5f, lo.y - 1.5f), ImVec2(hi.x + 1.5f, hi.y + 1.5f), backing);
-    draw->AddRectFilled(lo, ImVec2(lo.x + width * std::clamp(share, 0.0f, 1.0f), hi.y), fill);
-    draw->AddRect(lo, hi, outline);
-  };
-  const float focusY = corner.y - height;
-  const float healthY = focusY - gap - height;
-  bar(healthY, ui.health, IM_COL32(200, 60, 60, 230), IM_COL32(235, 245, 255, 90));
-  const bool flash = ui.refusedFlash > 0.0f && std::fmod(ui.refusedFlash, 0.2f) > 0.1f;
-  bar(focusY, ui.focus, IM_COL32(90, 160, 255, 230),
-      flash ? IM_COL32(255, 90, 90, 255) : IM_COL32(235, 245, 255, 90));
-  // The floor focus comes back to by itself.
-  const float floorX = corner.x + width * std::clamp(ui.focusFloor, 0.0f, 1.0f);
-  draw->AddLine(ImVec2(floorX, focusY - 2.0f), ImVec2(floorX, focusY + height + 2.0f),
-                IM_COL32(235, 245, 255, 150), 1.5f);
-  // The powers' keys: a box each, filling from the bottom as it cools down,
-  // dim while there isn't the focus for it.
-  const float box = 2.0f * height + gap;
-  auto key = [&](float x, const char *label, float ready, bool afford) {
-    const ImVec2 lo(x, healthY), hi(x + box, healthY + box);
-    draw->AddRectFilled(ImVec2(lo.x - 1.5f, lo.y - 1.5f), ImVec2(hi.x + 1.5f, hi.y + 1.5f), backing);
-    const ImU32 fill = afford ? IM_COL32(90, 160, 255, 200) : IM_COL32(90, 110, 140, 140);
-    draw->AddRectFilled(ImVec2(lo.x, hi.y - box * std::clamp(ready, 0.0f, 1.0f)), hi, fill);
-    draw->AddRect(lo, hi, IM_COL32(235, 245, 255, ready >= 1.0f && afford ? 200 : 90));
-    const ImVec2 extent = ImGui::CalcTextSize(label);
-    draw->AddText(ImVec2(lo.x + 0.5f * (box - extent.x), lo.y + 0.5f * (box - extent.y)),
-                  IM_COL32(235, 245, 255, 230), label);
-  };
-  key(corner.x + width + 2.0f * gap, "Q", ui.revealReady, ui.revealAfford);
-  key(corner.x + width + 3.0f * gap + box, "E", ui.burstReady, ui.burstAfford);
-}
-
 void ImGuiLayer::drawPlayPrompt(const DebugUiContext &ui) const {
   if (!ui.playPrompt || !*ui.playPrompt || ui.sceneArea.size.x <= 0.0f)
     return;
@@ -2610,8 +2564,8 @@ void ImGuiLayer::drawCharacterTab(DebugUiContext &ui) {
   ImGui::SetItemTooltip("Moving cuts a landing short, but not before this");
   changed |= slider("Fade the lean", &an.aimFade, 0.0f, 1.0f, "%.2f s");
   ImGui::SetItemTooltip("The lean with the aim comes and goes over this");
-  changed |= slider("Fade the powers", &an.powerFade, 0.0f, 1.0f, "%.2f s");
-  ImGui::SetItemTooltip("The powers' clips on the upper body and the arm's reach come and go over this");
+  changed |= slider("Fade the reach", &an.reachFade, 0.0f, 1.0f, "%.2f s");
+  ImGui::SetItemTooltip("The arm's reach toward what the physics gun holds comes and goes over this");
   changed |= angle("Lean with the aim", &an.aimLean, 0.0f, 85.0f, "%.0f\u00b0");
   ImGui::SetItemTooltip("While aiming the spine leans with the camera, up or down, "
                         "at most this much");
@@ -2626,82 +2580,32 @@ void ImGuiLayer::drawCharacterTab(DebugUiContext &ui) {
   changed |= slider("Settle half-life", &an.footIk.halfLife, 0.0f, 1.0f, "%.2f s");
   ImGui::SetItemTooltip("How fast the feet and hips follow a change of ground: half way "
                         "in this time");
-  // The powers' tuning (step 1.4a), saved with the character.
-  if (ImGui::CollapsingHeader("Powers")) {
-    PowerTuning &pw = c.powers;
-    ImGui::Text("State: %s", panel.powerState ? panel.powerState : "-");
-    ImGui::TextDisabled("Q reveals, right mouse grabs, left mouse throws, E bursts");
-    ImGui::Checkbox("Debug lines", &panel.powerLines);
-    ImGui::SetItemTooltip("Outlines, the hold's box and plain lines over the glow and light");
-    ImGui::SeparatorText("Lifting and holding");
-    changed |= slider("Heaviest", &pw.liftCap, 10.0f, 20000.0f, "%.0f kg");
-    ImGui::SetItemTooltip("Anything heavier only shudders");
-    changed |= slider("Hold distance", &pw.holdDistance, 0.5f, 20.0f, "%.1f m");
+  // The playground's physics gun: not the character's, and not saved.
+  if (ImGui::CollapsingHeader("Physics gun")) {
+    GrabTuning &g = panel.grab;
+    ImGui::TextDisabled("Hold the right mouse to grab, left mouse throws, the wheel "
+                        "moves it, G sets off a blast");
+    slider("Reach", &g.reach, 1.0f, 200.0f, "%.0f m");
+    slider("Heaviest", &g.heaviest, 10.0f, 20000.0f, "%.0f kg");
+    ImGui::SetItemTooltip("Anything heavier won't come");
+    slider("Hold distance", &g.holdDistance, 0.5f, 20.0f, "%.1f m");
     ImGui::SetItemTooltip("Past the character, along the aim; the wheel moves it");
-    changed |= slider("Nearest", &pw.holdNearest, 0.5f, 20.0f, "%.1f m");
-    changed |= slider("Farthest", &pw.holdFarthest, 0.5f, 40.0f, "%.1f m");
-    changed |= slider("Raised", &pw.holdRaise, -2.0f, 5.0f, "%.2f m");
-    changed |= slider("Lift time", &pw.liftSeconds, 0.0f, 3.0f, "%.2f s");
-    ImGui::SetItemTooltip("From where it was to the hold point");
-    changed |= slider("Lag", &pw.holdLag, 0.02f, 2.0f, "%.2f s");
+    slider("Nearest", &g.holdNearest, 0.5f, 20.0f, "%.1f m");
+    slider("Farthest", &g.holdFarthest, 0.5f, 40.0f, "%.1f m");
+    slider("Raised", &g.holdRaise, -2.0f, 5.0f, "%.2f m");
+    slider("Lag", &g.holdLag, 0.02f, 2.0f, "%.2f s");
     ImGui::SetItemTooltip("It closes its distance to the hold point in about this");
-    changed |= slider("Fastest", &pw.holdSpeed, 0.5f, 100.0f, "%.1f m/s");
-    changed |= slider("Response", &pw.holdResponse, 1.0f, 200.0f, "%.0f /s");
+    slider("Fastest", &g.holdSpeed, 0.5f, 100.0f, "%.1f m/s");
+    slider("Response", &g.holdResponse, 1.0f, 200.0f, "%.0f /s");
     ImGui::SetItemTooltip("How quickly its velocity turns to what it wants");
-    changed |= slider("Slower from", &pw.holdHeavy, 1.0f, 20000.0f, "%.0f kg");
+    slider("Slower from", &g.holdHeavy, 1.0f, 20000.0f, "%.0f kg");
     ImGui::SetItemTooltip("Heavier is slower, by the square root of how much heavier");
-    changed |= slider("Tumble", &pw.tumble, 0.0f, 10.0f, "%.2f rad/s");
-    changed |= slider("Lost after", &pw.lostSeconds, 0.05f, 10.0f, "%.2f s");
+    slider("Tumble", &g.tumble, 0.0f, 10.0f, "%.2f rad/s");
+    slider("Lost after", &g.lostSeconds, 0.05f, 10.0f, "%.2f s");
     ImGui::SetItemTooltip("Stuck this long further than Lost distance from the hold point: dropped");
-    changed |= slider("Lost distance", &pw.lostDistance, 0.5f, 50.0f, "%.1f m");
-    ImGui::SeparatorText("Throwing");
-    changed |= slider("Throw speed", &pw.throwSpeed, 1.0f, 200.0f, "%.1f m/s");
-    changed |= slider("Throw slower from", &pw.throwHeavy, 1.0f, 20000.0f, "%.0f kg");
-    changed |= slider("Throw reach", &pw.throwReach, 1.0f, 500.0f, "%.0f m");
-    ImGui::SetItemTooltip("How far out it aims when the crosshair is on nothing");
-    changed |= slider("Throw delay", &pw.throwDelay, 0.0f, 2.0f, "%.2f s");
-    changed |= slider("Throw recover", &pw.throwRecover, 0.0f, 3.0f, "%.2f s");
-    changed |= slider("Throw tumble", &pw.throwTumble, 0.0f, 20.0f, "%.1f rad/s");
-    ImGui::SeparatorText("Tearing");
-    changed |= slider("Tear pace", &pw.tearPace, 0.0f, 2.0f, "%.3f");
-    ImGui::SetItemTooltip("Seconds per square root of its links' strength (N s)");
-    changed |= slider("Shortest tear", &pw.tearShortest, 0.0f, 10.0f, "%.2f s");
-    changed |= slider("Longest tear", &pw.tearLongest, 0.0f, 30.0f, "%.2f s");
-    changed |= slider("Shake", &pw.tearShake, 0.0f, 0.5f, "%.3f m");
-    ImGui::SeparatorText("Burst");
-    changed |= slider("Width", &pw.burstWidth, 1.0f, 180.0f, "%.0f\u00b0");
-    changed |= slider("Reach", &pw.burstReach, 0.5f, 50.0f, "%.1f m");
-    changed |= slider("Speed", &pw.burstSpeed, 0.0f, 200.0f, "%.1f m/s");
-    ImGui::SetItemTooltip("Given to what's at the hand, less further out");
-    changed |= slider("Burst slower from", &pw.burstHeavy, 1.0f, 20000.0f, "%.0f kg");
-    changed |= slider("Upward", &pw.burstLift, 0.0f, 3.0f, "%.2f");
-    changed |= slider("Hit", &pw.burstImpulse, 0.0f, 100000.0f, "%.0f N s");
-    ImGui::SetItemTooltip("On what breaks, at the hand");
-    changed |= slider("Burst delay", &pw.burstDelay, 0.0f, 2.0f, "%.2f s");
-    changed |= slider("Burst recover", &pw.burstRecover, 0.0f, 3.0f, "%.2f s");
-    changed |= slider("Cooldown", &pw.burstCooldown, 0.0f, 30.0f, "%.2f s");
-    ImGui::SeparatorText("Picking and revealing");
-    changed |= slider("Pick angle", &pw.pickAngle, 0.1f, 45.0f, "%.1f\u00b0");
-    changed |= slider("Pick reach", &pw.pickReach, 1.0f, 200.0f, "%.0f m");
-    changed |= slider("Pulse speed", &pw.revealSpeed, 1.0f, 500.0f, "%.0f m/s");
-    changed |= slider("Pulse reach", &pw.revealReach, 1.0f, 500.0f, "%.0f m");
-    changed |= slider("Glow time", &pw.revealSeconds, 0.1f, 60.0f, "%.1f s");
-    changed |= slider("Reveal cooldown", &pw.revealCooldown, 0.0f, 60.0f, "%.1f s");
-    ImGui::SeparatorText("Focus");
-    ImGui::TextDisabled("What the powers run on: melee fills it, each power costs some");
-    changed |= slider("Focus", &pw.focusMax, 1.0f, 1000.0f, "%.0f");
-    changed |= slider("Comes back", &pw.focusRegen, 0.0f, 100.0f, "%.1f /s");
-    ImGui::SetItemTooltip("By itself, up to the floor below");
-    changed |= slider("Floor", &pw.focusRegenUpTo, 0.0f, 1000.0f, "%.0f");
-    changed |= slider("Grab", &pw.focusLift, 0.0f, 1000.0f, "%.1f");
-    changed |= slider("Grab per tonne", &pw.focusLiftPerTonne, 0.0f, 1000.0f, "%.1f");
-    changed |= slider("Hold", &pw.focusHold, 0.0f, 100.0f, "%.1f /s");
-    ImGui::SetItemTooltip("Drained while something is held out or strained at; empty, it's dropped");
-    changed |= slider("Tear", &pw.focusTear, 0.0f, 100.0f, "%.1f /s");
-    changed |= slider("Burst cost", &pw.focusBurst, 0.0f, 1000.0f, "%.1f");
-    changed |= slider("Reveal cost", &pw.focusReveal, 0.0f, 1000.0f, "%.1f");
-    changed |= slider("A hit earns", &pw.focusHit, 0.0f, 1000.0f, "%.1f");
-    changed |= slider("A kill earns", &pw.focusKill, 0.0f, 1000.0f, "%.1f");
+    slider("Lost distance", &g.lostDistance, 0.5f, 50.0f, "%.1f m");
+    slider("Throw speed", &g.throwSpeed, 1.0f, 200.0f, "%.1f m/s");
+    slider("Throw slower from", &g.throwHeavy, 1.0f, 20000.0f, "%.0f kg");
   }
   changed |= ImGui::Checkbox("Stride warping", &an.footIk.strideWarp);
   ImGui::SetItemTooltip("Runs take steps as often as people do at that speed (measured), "

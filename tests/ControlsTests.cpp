@@ -34,11 +34,11 @@ TEST(the_default_keys_are_the_old_ones) {
   CHECK(bindingName(c[Action::Dodge]) == "Left Alt");
 }
 
-TEST(fire_is_on_the_left_mouse) {
+TEST(throw_is_on_the_left_mouse) {
   const ControlBindings c;
-  CHECK(bindingName(c[Action::Fire]) == "Left mouse");
-  CHECK(std::string(actionName(Action::Fire)) == "fire");
-  CHECK(std::string(actionLabel(Action::Fire)).starts_with("Punch"));
+  CHECK(bindingName(c[Action::Throw]) == "Left mouse");
+  CHECK(std::string(actionName(Action::Throw)) == "throw");
+  CHECK(std::string(actionLabel(Action::Throw)).starts_with("Throw"));
 }
 
 TEST(every_action_has_its_own_name) {
@@ -118,15 +118,8 @@ TEST(a_press_is_new_however_often_its_frame_asks) {
   CHECK(edges.justPressed(2, true));  // each code on its own
 }
 
-TEST(the_powers_are_q_and_e) {
+TEST(the_explosion_is_on_g) {
   const ControlBindings c;
-  CHECK(bindingName(c[Action::Reveal]) == "Q");
-  CHECK(bindingName(c[Action::Burst]) == "E");
-  CHECK(std::string(actionName(Action::Burst)) == "burst");
-}
-
-TEST(block_is_r_held) {
-  const ControlBindings c;
-  CHECK(bindingName(c[Action::Block]) == "R");
-  CHECK(std::string(actionName(Action::Block)) == "block");
+  CHECK(bindingName(c[Action::Explode]) == "G");
+  CHECK(std::string(actionName(Action::Explode)) == "explode");
 }

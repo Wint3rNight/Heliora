@@ -8,7 +8,6 @@
 #include <cstdint>
 #include <iosfwd>
 #include <optional>
-#include "Fence.h"
 #include "Scatter.h"
 #include "Terrain.h"
 
@@ -250,14 +249,6 @@ struct SceneForest {
   bool operator==(const SceneForest &) const = default;
 };
 
-// A fence along a line on the ground (step F5), generated: posts, see-through
-// panels and gates (Fence.h).
-struct SceneFence {
-  FenceDesc desc;
-  SceneSectionInfo info;
-  bool operator==(const SceneFence &) const = default;
-};
-
 // Plants scattered over generated ground (step F5): a Megascans plant
 // folder (every variant in it used), placed by FoliageDesc (Scatter.h), drawn
 // within drawDistance m of the camera and casting shadows within
@@ -290,7 +281,6 @@ struct SceneDescription {
   SceneFog fog;
   std::optional<SceneTerrain> terrain;
   std::optional<SceneForest> forest;
-  std::vector<SceneFence> fences;
   std::vector<SceneFoliage> foliage;
   std::optional<ScenePlayerStart> player;
   std::vector<SceneModelEntry> models;

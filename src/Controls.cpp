@@ -24,13 +24,11 @@ constexpr std::array<ActionInfo, static_cast<size_t>(Action::Count)> kActions = 
     {"right", "Right"},
     {"run", "Run (again quickly: sprint)"},
     {"crouch", "Crouch"},
-    {"aim", "Aim the powers"},
+    {"aim", "Aim, and grab with the physics gun (held)"},
     {"jump", "Jump"},
     {"dodge", "Dodge"},
-    {"fire", "Punch, hold to kick (aiming: grab, then throw)"},
-    {"reveal", "Reveal"},
-    {"burst", "Burst"},
-    {"block", "Block (held; a press parries)"},
+    {"throw", "Throw what the physics gun holds"},
+    {"explode", "A blast where the crosshair is"},
 }};
 
 // Keys with names of their own; letters, digits, F keys and keypad digits
@@ -156,14 +154,12 @@ ControlBindings::ControlBindings() {
   (*this)[Action::Left] = key(GLFW_KEY_A);
   (*this)[Action::Right] = key(GLFW_KEY_D);
   (*this)[Action::Run] = key(GLFW_KEY_LEFT_SHIFT);
-  (*this)[Action::Reveal] = key(GLFW_KEY_Q);
-  (*this)[Action::Burst] = key(GLFW_KEY_E);
-  (*this)[Action::Block] = key(GLFW_KEY_R);
+  (*this)[Action::Explode] = key(GLFW_KEY_G);
   (*this)[Action::Crouch] = key(GLFW_KEY_LEFT_CONTROL);
   (*this)[Action::Aim] = {InputBinding::Device::Mouse, GLFW_MOUSE_BUTTON_RIGHT};
   (*this)[Action::Jump] = key(GLFW_KEY_SPACE);
   (*this)[Action::Dodge] = key(GLFW_KEY_LEFT_ALT);
-  (*this)[Action::Fire] = {InputBinding::Device::Mouse, GLFW_MOUSE_BUTTON_LEFT};
+  (*this)[Action::Throw] = {InputBinding::Device::Mouse, GLFW_MOUSE_BUTTON_LEFT};
 }
 
 void ControlBindings::bind(Action action, InputBinding binding) {

@@ -1,9 +1,6 @@
-// VulkanRenderer's explosions (step 1.7; the grenades, charges and rockets
-// went with the shooter, tag shooter-final). The blast (Blast.h) pushes
-// bodies, hits breakable pieces through the destruction's own impacts and
-// hurts people close by; a cased charge's fragments are worked out for
-// people (every fragment of the fitted spread, as expected hits on each
-// body part with cover); a fireball, a light, dust, smoke and a boom.
+// VulkanRenderer's explosions (the playground's G). The blast (Blast.h)
+// pushes bodies and hits breakable pieces through the destruction's own
+// impacts; a fireball, a light, dust, smoke and a boom.
 
 #include "VulkanRenderer.h"
 
@@ -15,7 +12,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <unordered_set>
 
 namespace {
 
@@ -23,9 +19,7 @@ namespace {
 // face's 1.0 and a beam's 1.5); behind something solid, a quarter (est.:
 // blast bends round corners but loses most of its push).
 constexpr float kBlastDrag = 1.2f, kShadowed = 0.25f;
-// Each fragment hit takes at least this many points (est.: a casualty hit;
-// 1.9 brings real wounding), and blast past lung damage this many.
-constexpr float kFragmentHitPoints = 20.0f, kLungDamagePoints = 60.0f;
+constexpr float kPersonArea = 0.5f, kPersonMass = 80.0f;
 // The fireball: at most 3.6 W^(1/3) m across, reached after about
 // 7 W^(1/3) ms (one Southampton measurement, scaled); its light (est.).
 constexpr float kFireballWidth = 3.6f, kBlastLightSeconds = 0.06f, kBlastLightPower = 3000.0f;
@@ -52,8 +46,8 @@ void VulkanRenderer::updateBlasts(float seconds) {
   }
 }
 
-void VulkanRenderer::explode(glm::vec3 at, const CasedCharge &charge, int owner) {
-  const float tnt = charge.charge * tntEquivalent(charge.explosive, 1e5f, false);
+void VulkanRenderer::explode(glm::vec3 at, const Charge &charge) {
+  const float tnt = charge.mass * tntEquivalent(charge.explosive, 1e5f, false);
   const float cube = std::cbrt(tnt);
   spdlog::info("Explosion at {:.1f}, {:.1f}, {:.1f}: {:.0f} g of TNT", at.x, at.y, at.z, tnt * 1000.0f);
   // Blocked by something solid on the way?
@@ -97,6 +91,26 @@ void VulkanRenderer::explode(glm::vec3 at, const CasedCharge &charge, int owner)
                                                 glm::cross(out, glm::vec3(0.0f, 1.0f, 0.0f)) * (0.5f * push));
   }
 
+  // Characters are pushed the same way: a standing person's half square
+  // metre facing it and about 80 kg (est.), along the ground.
+  if (roster)
+    for (const LiveCharacter &c : characters) {
+      if (c.body < 0)
+        continue;
+      CharacterMovement &body = roster->body(c.body);
+      const glm::vec3 middle = body.position() + glm::vec3(0.0f, 0.5f * body.height(), 0.0f);
+      const float distance = std::max(glm::distance(middle, at), 0.1f);
+      if (distance > pushReach)
+        continue;
+      float push = blastPush(kBlastDrag, kPersonArea,
+                             positiveImpulse(scaledDistance(distance, tnt), tnt), kPersonMass);
+      if (shadowed(middle, PhysicsBodyId{}))
+        push *= kShadowed;
+      const glm::vec3 out(middle.x - at.x, 0.0f, middle.z - at.z);
+      if (glm::length(out) > 1e-3f)
+        body.knock(glm::normalize(out) * push);
+    }
+
   // Breakable pieces facing it: the reflected impulse over each piece's
   // face, as a hit the destruction takes (links break, pieces are cut).
   if (breakGraphReady)
@@ -133,67 +147,6 @@ void VulkanRenderer::explode(glm::vec3 at, const CasedCharge &charge, int owner)
         blastImpacts.push_back(hit);
       }
     }
-
-  // People: the blast itself close by, and every fragment of the spread as
-  // expected hits on each body part they can see (none without a case).
-  const bool cased = charge.caseMass > 0.0f;
-  const FragmentSpread spread = cased ? fitFragments(charge) : FragmentSpread{};
-  for (int i = 0; i < static_cast<int>(characters.size()); ++i) {
-    LiveCharacter &c = characters[i];
-    if (c.capsules.empty() || c.health.dead())
-      continue;
-    // At his chest (the capsules start with the head).
-    const HitCapsule *trunk = &c.capsules.front();
-    for (const HitCapsule &part : c.capsules)
-      if (part.zone == HitZone::Chest)
-        trunk = &part;
-    const glm::vec3 middle = 0.5f * (trunk->a + trunk->b);
-    const float pressure = peakOverpressure(scaledDistance(std::max(glm::distance(middle, at), 0.1f), tnt));
-    float points = 0.0f;
-    if (pressure > kBlastLethal)
-      points += c.health.points;
-    else if (pressure > kLungDamage)
-      points += kLungDamagePoints;
-    if (pressure > kEardrumRupture)
-      spdlog::info("Character {}: {:.0f} kPa of blast, eardrums burst", i, pressure / 1000.0f);
-    int hits = 0;
-    for (const HitCapsule &part : c.capsules) {
-      if (!cased)
-        break;
-      const glm::vec3 mid = 0.5f * (part.a + part.b);
-      const float distance = std::max(glm::distance(mid, at), 0.2f);
-      if (shadowed(mid, PhysicsBodyId{}))
-        continue;
-      const float area = 2.0f * part.radius * glm::distance(part.a, part.b) + 3.14159f * part.radius * part.radius;
-      const float expected = static_cast<float>(spread.count) * area / (4.0f * 3.14159f * distance * distance);
-      // Poisson: how many of them hit this time.
-      float l = std::exp(-expected), product = dice(fireDice);
-      int k = 0;
-      while (product > l && k < 50) {
-        product *= dice(fireDice);
-        ++k;
-      }
-      const float v = fragmentSpeed(spread.speed, spread.mass, distance);
-      const float energy = 0.5f * spread.mass * v * v;
-      for (int h = 0; h < k; ++h)
-        points += std::max(kFragmentHitPoints, woundPoints(part.zone, energy));
-      hits += k;
-    }
-    if (points <= 0.0f)
-      continue;
-    c.hitThisFrame = true;
-    if (c.health.wound(points)) {
-      const glm::vec3 from = glm::length(middle - at) > 1e-4f ? glm::normalize(middle - at) : c.facing;
-      c.deathClip = c.crouched                         ? ClipSlot::DeathCrouched
-                    : glm::dot(from, c.facing) > 0.0f ? ClipSlot::DeathBack
-                                                       : ClipSlot::DeathFront;
-      spdlog::info("Character {} killed by the blast ({} fragment hits, {:.0f} kPa)", i, hits,
-                   pressure / 1000.0f);
-    } else {
-      spdlog::info("Character {} wounded by the blast: {} fragment hits, {:.0f} left", i, hits,
-                   c.health.points);
-    }
-  }
 
   // What you see and hear: the fireball for a frame or two, its light,
   // dust thrown along the ground, grit, a cloud of the explosive's smoke
@@ -256,7 +209,7 @@ void VulkanRenderer::explode(glm::vec3 at, const CasedCharge &charge, int owner)
   blastLightAt = at + glm::vec3(0.0f, 0.5f, 0.0f);
   blastLightPower = kBlastLightPower * cube;
   if (audio)
-    if (const SoundClip *boom = audio->load("Resources/Sounds/guns/akm_shot_near.ogg")) {
+    if (const SoundClip *boom = audio->load("Resources/Sounds/blast/boom_standin.ogg")) {
       SoundParams params;
       params.position = at;
       params.loudness = 180.0f; // dB at 1 m (est.)

@@ -1116,28 +1116,6 @@ TEST(a_bad_terrain_or_forest_key_names_its_line) {
   CHECK(errorOf("[terrain]\n[terrain]\n").find("line 2") != std::string::npos);
 }
 
-TEST(a_scene_can_have_fences_with_gates_and_writes_them_back) {
-  const SceneDescription s = parseText(R"(
-[fence]
-points = -40 -30, 40 -30, 40 30, -40 30
-gate = 0 -30 8
-height = 2.5
-post_spacing = 3
-
-# An open one.
-[fence]
-points = 0 0, 10 0, 10 10
-closed = false
-)");
-  CHECK(s.fences.size() == 2);
-  CHECK(s.fences[0].desc.points.size() == 4 && s.fences[0].desc.closed);
-  CHECK(s.fences[0].desc.gates.size() == 1 && s.fences[0].desc.gates[0] == glm::vec3(0, -30, 8));
-  CHECK(!s.fences[1].desc.closed && s.fences[1].info.comment.find("An open one.") != std::string::npos);
-  CHECK(parseText(SceneIO::write(s)) == s);
-  CHECK(errorOf("[fence]\npoints = 0 0\n").find("line 1") != std::string::npos);
-  CHECK(errorOf("[fence]\npoints = 0 0, 1 1\ngate = 0 0\n").find("line 3") != std::string::npos);
-}
-
 TEST(a_scene_sets_its_fogs_colour_and_how_far_it_draws) {
   const SceneDescription s =
       parseText("draw_distance = 600\nsky_brightness = 0.06\n[fog]\ndensity = 0.01\ncolor = 0.05 0.06 0.09\n");

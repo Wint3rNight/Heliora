@@ -19,7 +19,6 @@
 
 #include "AudioDevice.h"
 #include "EditorSelection.h"
-#include "HitZones.h"
 #include "AutoExposurePass.h"
 #include "BloomPass.h"
 #include "CompositePass.h"
@@ -40,11 +39,7 @@
 #include "PhysicsWorld.h"
 #include "BreakGraph.h"
 #include "Blast.h"
-#include "Bullets.h"
-#include "PieceDamage.h"
-#include "Powers.h"
-#include "Melee.h"
-#include "GlowPass.h"
+#include "PhysicsGrab.h"
 #include "SpringKick.h"
 #include "Rubble.h"
 #include "Stress.h"
@@ -354,30 +349,10 @@ private:
     // This frame's skinning matrices, worked out while posing and uploaded
     // in draw() once the frame slot's fence says it's free.
     std::vector<glm::mat4> skinning;
-    std::vector<HitCapsuleDef> hitCapsules; // his body parts, for blows and blasts
-    std::vector<HitCapsule> capsules;       // where they are this frame
-    Health health;
-    // This frame's hit (a flinch), the death clip a killing blow chose, and
-    // which way he faces (the model's +z in the world) for choosing it; how
-    // long he's been dead (the player comes back after 4 s); the camera's
-    // shake from a blast, and how far it has the view turned (radians, yaw
-    // to the left and pitch up).
-    bool hitThisFrame = false;
-    float deadFor = 0.0f;
+    // The camera's shake from a blast, and how far it has the view turned
+    // (radians, yaw to the left and pitch up).
     SpringKick shake;
     glm::vec2 viewKick{0.0f};
-    ClipSlot deathClip = ClipSlot::DeathFront;
-    glm::vec3 facing{0.0f, 0.0f, 1.0f};
-    bool crouched = false;
-    // Melee (step F3, src/MeleePlay.cpp): its blows, its hands' and feet's
-    // bones (Limb's order) and where they were last frame, who this blow has
-    // hit already, and whether it has hit a breakable.
-    MeleeController melee;
-    std::array<int, 4> limbBones{-1, -1, -1, -1};
-    std::array<glm::vec3, 4> limbAt{};
-    bool limbsPlaced = false;
-    std::vector<int> struck;
-    bool struckPiece = false;
   };
   std::vector<LiveCharacter> characters;
   // What a surface sounds like when stepped on or hit (step 1.5c), from its
@@ -407,7 +382,6 @@ private:
   std::array<SoundSet, kSurfaces> footstepSounds;
   std::array<SoundSet, kSurfaces> knockSounds; // light hits
   std::array<SoundSet, kSurfaces> breakSounds; // heavy hits and breaking
-  std::array<SoundSet, 2> punchSounds;         // a blow landing on someone: light, heavy
   uint32_t soundDice = 0x9e3779b9u;
   glm::vec3 lastListener{0.0f};
   bool listenerPlaced = false;
@@ -426,12 +400,11 @@ private:
   void buildCharacters();
   // The ground (step F5, src/Ground.cpp): the scene's generated terrain in
   // tiles with one height field body and an invisible wall at its play
-  // radius, the forest scattered on it, and its fences. Built by loadScene
+  // radius, and the forest scattered on it. Built by loadScene
   // after the scene's entries; terrainGrid is the ground's heights.
   void buildGround();
   void buildForest();
   void buildFoliage();
-  void buildFences();
   // Texture sets (src/Surfaces.cpp): a folder of maps as a material, made
   // once, and the metres its scan covers; null if it can't be read.
   struct Surface {
@@ -686,9 +659,6 @@ private:
     glm::quat localRotation{1.0f, 0.0f, 0.0f, 0.0f};
     bool anchor = false; // rests on something that never breaks
     bool alive = true;   // false once cut again or turned to rubble
-    // What bullets have left in it (step 1.6): it weakens its links, and
-    // past its toughness they break.
-    PieceDamage damage;
   };
   struct BreakBody {
     PhysicsBodyId id; // invalid once replaced; indices stay
@@ -751,111 +721,30 @@ private:
     bool broken = false;
   };
   std::vector<GroundLink> groundLinks;
-  // The powers (step 1.4a, Powers.h; src/PowerPlay.cpp): with the aim held
-  // the player grabs what the crosshair is on, holds it out along the aim,
-  // throws it, tears pieces out of what they're part of, and bursts.
-  // Something the power can take: a whole moving body (a scene object's or
-  // a breakable chunk's), or one piece of a breakable, torn out first.
-  struct PowerTarget {
-    int id = -1; // the controller's: index * 4, plus 0 a piece, 1 a chunk's body, 2 a scene body
-    GrabKind kind = GrabKind::Lift;
-    PhysicsBodyId body;
-    int piece = -1; // the piece; for a chunk's body, one it carries
-    glm::vec3 centre{0.0f};
-    float radius = 0.0f;
-  };
-  PowerController powerController;
-  std::vector<PowerTarget> powerCandidates; // near the player, this frame
-  std::optional<PowerTarget> powerTarget;    // under the crosshair and in sight
-  PowerTarget powerGrabbed;                  // what was grabbed, while it's held
-  // The moving body held out (lifting, holding, a throw not yet gone), a
-  // piece it carries so it's found again when a regroup replaces it, where
-  // its lift began and how long ago, its tumble, the wheel's distance, and
-  // how long it's been stuck away from the hold point.
+  // The physics gun (src/Playground.cpp, PhysicsGrab.h): with the aim held
+  // the crosshair takes hold of a moving body (a scene object's or a
+  // breakable chunk's), holds it out along the aim and the left mouse
+  // throws it. A chunk is followed through a regroup by a piece it carries.
+  // Its tuning is characterPanel.grab.
   PhysicsBodyId heldBody;
-  int heldPiece = -1;
+  int heldPiece = -1;          // a piece of a held chunk, or -1 for a scene body
   std::vector<int> heldPieces; // the held chunk's, for another to follow if heldPiece is cut
-  glm::vec3 heldFrom{0.0f};
-  float heldSeconds = 0.0f;
   glm::vec3 heldAxis{0.0f, 1.0f, 0.0f};
   float heldDistance = 0.0f;
-  float heldAway = 0.0f;
-  glm::vec3 holdTarget{0.0f}; // this frame's hold point
-  // A tear under way: the piece's links and ground links, when each gives
-  // way, and how far along it is.
-  struct PowerTear {
-    std::vector<int> links, grounds;
-    std::vector<float> linkTimes, groundTimes;
-    float seconds = 0.0f;
-    float total = 0.0f;
-    bool done = false; // every link it had is broken, and it's still not free to lift
-  } powerTear;
-
-  // The last throw's path, for its trail.
-  struct PowerTrail {
-    PhysicsBodyId body;
-    std::vector<glm::vec3> points;
-    float seconds = 0.0f;
-  } powerTrail;
-  float revealSince = -1.0f; // s since Q, or -1
-  float powerRefused = 0.0f; // s of the HUD's flash for a refused power left
-  glm::vec3 revealFrom{0.0f};
-  float burstSince = -1.0f; // s since the blast, or -1
-  glm::vec3 burstFrom{0.0f}, burstAim{0.0f, 0.0f, -1.0f};
-  std::vector<PhysicsImpact> powerImpacts; // the burst's hits, for handleImpacts
-  // Nodes shaken last frame (a tear, a strain): put back where their
-  // bodies are before this frame's shake.
-  std::vector<int> shakenPieces;
-  int shakenLink = -1; // into physicsLinks
-  glm::vec3 handPosition{0.0f}; // the player's right hand this frame
-  int handBone = -2;            // into the skeleton; -1 none, -2 not looked for
-  std::vector<PhysicsDebugVertex> powerLines; // the debug lines, with Debug lines ticked
-  // The powers' look (step 4): what glows this frame, drawn by glowPass;
-  // the light's strips go in with the other effects (effectStrips). The nodes are gathered at the end of
-  // each play frame's physics, after everything that can remove a node
-  // while playing, and cleared with clearPowers: anything that removes nodes
-  // during play elsewhere must clear them too, or recordPowerEffects reads a
-  // freed node.
-  struct PowerGlow {
-    SceneNode *node = nullptr;
-    glm::vec3 colour{1.0f}; // HDR
-    float strength = 1.0f;
-    float floor = 0.0f; // light over its faces too (GlowDraw::floor)
-  };
-  std::vector<PowerGlow> powerGlows;
-  std::vector<GlowDraw> powerGlowDraws; // powerGlows turned into meshes, at record time
-  uint32_t powerDraws = 0; // for the tumble axes, varied each grab and throw
-  void clearPowers();
-  // Each frame in play, before the steps: what's near and under the
-  // crosshair, the controller, and what it says to do.
-  void updatePowers(float seconds);
+  float heldAway = 0.0f;       // s it's been stuck far from the hold point
+  glm::vec3 holdTarget{0.0f};  // this frame's hold point
+  bool aimWasHeld = false;
+  uint32_t grabDice = 0x2545f491u;
+  void clearGrab();
+  // Each frame in play, before the steps: take hold, let go, throw, the wheel.
+  void updateGrab(float seconds);
   // Each physics step: the held body pulled toward the hold point.
-  void holdPowers(float stepSeconds);
-  // After the poses: the piece being torn out, or what's strained against,
-  // shaken where it's drawn.
-  void shakePowers();
-  // After the characters are posed: the powers as lines, for now.
-  void drawPowerLines();
-  void buildPowerEffects();
-  void addPowerGlow(const PowerTarget &target, glm::vec3 colour, float strength, float floor = 0.0f);
-  void recordPowerGlows(VkCommandBuffer cmd, uint32_t currentImage, const VkViewport &viewport,
-                        const VkRect2D &scissor);
-  void gatherPowerCandidates(glm::vec3 around, float radius);
+  void holdGrabbed(float stepSeconds);
   bool followHeld(); // false once the held body is gone for good
-  void startTear(int piece);
-  bool advanceTear(float seconds); // true once the piece is loose and light enough
-  void throwHeld();
-  void burstPower();
-  glm::vec3 bodyCentre(PhysicsBodyId body) const; // its bounding box's middle
   glm::vec3 heldCentre() const;
-  // Where the power's light goes: what's held, or the piece torn at or
-  // strained against; nothing without a light out.
-  std::optional<glm::vec3> powerReach() const;
-  float pieceMass(int piece) const;
-  glm::vec3 pieceCentre(int piece) const;
   glm::vec3 randomAxis();
-  // The played character's (its variant's), or the Character tab's.
-  const PowerTuning &powerTuning() const;
+  // G: a blast where the crosshair is.
+  void blastAtCrosshair();
   // Explosions (step 1.7, src/Explosives.cpp): the last blast's light, and
   // the impacts blasts made, handed to the destruction with Jolt's own.
   float blastLight = 0.0f; // s of the last blast's light left
@@ -863,24 +752,9 @@ private:
   float blastLightPower = 0.0f;
   std::vector<PhysicsImpact> blastImpacts;
   void updateBlasts(float seconds);
-  void explode(glm::vec3 at, const CasedCharge &charge, int owner);
+  void explode(glm::vec3 at, const Charge &charge);
   void clearBlasts();
   uint32_t fireDice = 0x9e3779b9u;
-  // Melee (step F3, src/MeleePlay.cpp): the played character's blows from
-  // the keys, before the controller decides (a blow roots him and turns him
-  // to the camera); after the poses, the striking hand or foot swept
-  // against the others and the breakables. A blow that lands stops every
-  // animation for a moment (hit stop).
-  MeleeTuning meleeTuning;
-  float hitPause = 0.0f; // s left
-  void updateMelee(float seconds);
-  // The blows' timing from the played character's clips (their strike frames).
-  void timeBlows(const LiveCharacter &c);
-  void strikeWith(int index, const glm::mat4 &placement, const std::vector<glm::mat4> &model);
-  // Hits (src/Hits.cpp): what a hit throws off; a character hurt (true if
-  // it killed him), his death clip picked by where it came from.
-  void hitEffects(glm::vec3 point, glm::vec3 normal, Matter matter, float energy);
-  bool hurtCharacter(int index, HitZone zone, float points, glm::vec3 direction);
   std::vector<std::vector<int>> pieceGroundLinks; // by piece
   // The solve over the pieces that stay put, redone when the structure
   // changes and spread over frames; each piece's last shift and turn start
@@ -949,16 +823,7 @@ private:
     glm::vec3 otherVelocity{0.0f};
   };
   void regroupBreakables(const std::vector<BreakHit> &hits);
-  // A breakable piece given this much damage (J; below 0 for all it has
-  // left), broken loose if that's past its toughness (every link to it
-  // broken, split where it was hit); true if it broke.
-  bool damagePiece(int piece, float energy, glm::vec3 point, glm::vec3 dir, float impulse,
-                   std::vector<BreakHit> &broke);
   void splitPiece(const PendingSplit &split);
-  // A piece bullets broke, queued to be cut where they hit into about six
-  // pieces (smaller near the hit), as a hard hit would cut it; nothing if
-  // its material doesn't split, it's already small or the budget's spent.
-  void queueBulletSplit(int piece, glm::vec3 point, glm::vec3 push);
   void settleRubble();
   // Each frame in play: the weight on what stays put, and the links it
   // breaks (step 1.3d).
@@ -985,14 +850,13 @@ private:
   int pieceAt(const BreakBody &body, glm::vec3 point) const; // the piece a point is on, or -1
 
   // This frame's light effects and new particles, from whatever makes them
-  // (guns from step 1.6), drawn in the lit pass and emptied after.
+  // (blasts), drawn in the lit pass and emptied after.
   std::vector<EffectVertex> effectStrips;
   std::vector<ParticleSpawn> particleSpawns;
   float particleSeconds = 0.0f; // this frame's step for them; 0 while paused or editing
   void clearEffects(); // the strips and every particle gone (Play, Stop, a new scene)
   DebugLinePass debugLinePass;
-  EffectsPass effectsPass;   // light effects: the powers' strips, flames
-  GlowPass glowPass;         // the powers' glow on what they can take (PowerPlay.cpp)
+  EffectsPass effectsPass;   // light effects: glowing strips
   ParticlePass particlePass; // sparks, smoke, dust
   PhysicsPanel physicsPanel;
   // The character's and its camera's tuning (the Character tab). The player

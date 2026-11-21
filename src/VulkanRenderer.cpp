@@ -259,8 +259,6 @@ int VulkanRenderer::init(GLFWwindow *newWindow) {
                              pipelineCache.get());
     effectsPass.create(device, renderPassManager.getLitRenderPass(),
                        descriptorManager.getVPLayout(), pipelineCache.get());
-    glowPass.create(device, renderPassManager.getLitRenderPass(), descriptorManager.getVPLayout(),
-                    pipelineCache.get());
     particlePass.create(device, renderPassManager.getLitRenderPass(),
                         descriptorManager.getVPLayout(), pipelineCache.get());
 
@@ -362,10 +360,6 @@ namespace {
 // The character the Character tab edits, and the player plays when a scene
 // ticks none.
 constexpr const char *kDefaultCharacterFile = "Resources/Characters/ganfaul.character";
-
-// A parry is handed to the animator for this long, s: past any parry clip's
-// end (the animator stops it there).
-constexpr float kParryShown = 3.0f;
 
 // The model cache's name for a generated shape: shape, size, colour and the
 // world grid. Entries with the same key share one model.
@@ -802,7 +796,6 @@ void VulkanRenderer::loadScene(const SceneDescription &desc, bool moveCamera) {
   rebuildBreakables();
   buildForest();
   buildFoliage();
-  buildFences();
 
   for (const SceneRingEntry &ring : desc.rings) {
     if (ring.count <= 0)
@@ -1836,14 +1829,13 @@ void VulkanRenderer::stepPhysics(float frameSeconds) {
   }
   const float stepSeconds = static_cast<float>(physicsClock.stepSeconds());
   particleSeconds = playing && !physicsPanel.paused ? frameSeconds : 0.0f;
-  // The powers decide first: what they hold takes the wheel from the camera.
-  if (playing && !physicsPanel.paused) {
-    updatePowers(frameSeconds);
-    updateMelee(frameSeconds);
-  }
+  // The physics gun decides first: what it holds takes the wheel from the
+  // camera.
+  if (playing && !physicsPanel.paused)
+    updateGrab(frameSeconds);
   if (playerController) {
     PlayerControls forCamera = playerControls;
-    if (powerController.holding())
+    if (heldBody.isValid())
       forCamera.wheel = 0.0f;
     playerController->control(forCamera, frameSeconds);
   }
@@ -1851,7 +1843,7 @@ void VulkanRenderer::stepPhysics(float frameSeconds) {
     // The characters move first, then the bodies, like Jolt's samples.
     if (roster)
       roster->step(stepSeconds);
-    holdPowers(stepSeconds);
+    holdGrabbed(stepSeconds);
     physics->step(stepSeconds);
   }
   if (steps > 0) {
@@ -1870,13 +1862,9 @@ void VulkanRenderer::stepPhysics(float frameSeconds) {
       node->setPose(moved.pose.position, moved.pose.rotation);
     }
   }
-  if (playing)
-    shakePowers();
   const auto beforePose = std::chrono::steady_clock::now();
   if (roster)
     poseCharacters(alpha, frameSeconds);
-  if (playing)
-    drawPowerLines();
   const auto posed = std::chrono::steady_clock::now();
   // Posing the character is its own phase, so physics doesn't include it.
   const double animationMs =
@@ -2088,8 +2076,6 @@ void VulkanRenderer::clearCharacters() {
     rootNode.removeChildren([&](const SceneNode &node) { return nodes.contains(&node); });
   characters.clear();
   playedCharacter = -1;
-  handBone = -2; // the asset may change before the next one
-  hitPause = 0.0f;
   characterPanel.animState = nullptr;
   characterPanel.playing.clear();
   skeletonLines.clear();
@@ -2182,10 +2168,6 @@ void VulkanRenderer::buildCharacters() {
     }
     characters.push_back(std::move(c));
   }
-  // Every character's body parts, for bullets.
-  for (LiveCharacter &c : characters)
-    if (c.copy >= 0 && c.file && c.file->asset)
-      c.hitCapsules = findHitCapsules(c.file->asset->skeleton);
   // The player possesses the ticked one, or the one at the start.
   if (playing && roster) {
     const SceneEntryRef played =
@@ -2195,7 +2177,6 @@ void VulkanRenderer::buildCharacters() {
         playerController = std::make_unique<PlayerController>(*physics, characterPanel.camera);
         roster->possess(*playerController, characters[i].body);
         playedCharacter = i;
-        timeBlows(characters[i]);
         break;
       }
   }
@@ -2275,13 +2256,6 @@ void VulkanRenderer::poseCharacters(float alpha, float frameSeconds) {
         c.node->setModelId(model);
       c.node->setPose(feet + glm::vec3(0.0f, 0.5f * height, 0.0f),
                       glm::angleAxis(body.drawnYaw(alpha), glm::vec3(0.0f, 1.0f, 0.0f)));
-      if (i == playedCharacter) {
-        // The capsule's "hand": in front of its right shoulder.
-        const float drawnYaw = body.drawnYaw(alpha);
-        handPosition = feet + glm::vec3(0.0f, 0.75f * height, 0.0f) +
-                       glm::vec3(std::cos(drawnYaw), 0.0f, -std::sin(drawnYaw)) * 0.3f +
-                       yawForward(drawnYaw) * 0.3f;
-      }
       continue;
     }
     // What the body is doing, in its own frame for the directional clips:
@@ -2305,48 +2279,23 @@ void VulkanRenderer::poseCharacters(float alpha, float frameSeconds) {
     input.sprintSpeed = body.tuning().sprintSpeed;
     input.walkSpeed = body.tuning().walkSpeed;
     input.crouchSpeed = body.tuning().crouchSpeed;
-    // Shot: a flinch this frame; killed: down for good.
-    input.hit = c.hitThisFrame;
-    c.hitThisFrame = false;
-    input.dead = c.health.dead();
-    input.deathClip = c.deathClip;
-    c.crouched = input.crouched;
     // Feet on the body's feet, turned to its facing: Mixamo models face +z,
     // the character's yaw 0 faces -z.
     const glm::quat facing = glm::angleAxis(body.drawnYaw(alpha) + glm::pi<float>(),
                                             glm::vec3(0.0f, 1.0f, 0.0f));
     const glm::mat4 placement = glm::translate(glm::mat4(1.0f), feet) * glm::mat4_cast(facing) *
                                 glm::scale(glm::mat4(1.0f), glm::vec3(c.scale));
-    c.facing = facing * glm::vec3(0.0f, 0.0f, 1.0f);
     if (i == playedCharacter) {
-      // The powers: their clip on the upper body, the spine leaning with the
-      // camera while aiming, the right arm reaching for what the light holds.
-      switch (powerController.state()) {
-      case PowerState::Lifting:
-      case PowerState::Holding:
-      case PowerState::Tearing:
-      case PowerState::Straining: input.power = PowerAnim::Hold; break;
-      case PowerState::Throwing: input.power = PowerAnim::Throw; break;
-      case PowerState::Bursting: input.power = PowerAnim::Burst; break;
-      case PowerState::Idle: break;
-      }
+      // The spine leans with the camera while aiming, and the right arm
+      // reaches for what the physics gun holds.
       if (playerController)
         input.aimPitch = playerController->camera().pitch();
-      if (const std::optional<glm::vec3> reach = powerReach()) {
+      if (heldBody.isValid()) {
         input.reaching = true;
-        input.reachTarget = glm::vec3(glm::inverse(placement) * glm::vec4(*reach, 1.0f));
+        input.reachTarget = glm::vec3(glm::inverse(placement) * glm::vec4(heldCentre(), 1.0f));
       }
     }
-    // Its blows and block (Melee.h's clock, so the strike lines up).
-    if (c.melee.state() == MeleeState::Attacking) {
-      input.attack = c.melee.attack();
-      input.attackTime = c.melee.attackTime();
-    }
-    input.blocking = c.melee.state() == MeleeState::Blocking;
-    if (c.melee.sinceParry() < kParryShown)
-      input.parry = c.melee.sinceParry();
-    // Hit stop: a blow that lands freezes every animation for a moment.
-    c.animator->update(input, hitPause > 0.0f ? 0.0f : frameSeconds);
+    c.animator->update(input, frameSeconds);
     if (i == playedCharacter) {
       // For the Character tab: the state and the clips in this pose.
       characterPanel.animState = animStateName(c.animator->state());
@@ -2363,39 +2312,20 @@ void VulkanRenderer::poseCharacters(float alpha, float frameSeconds) {
     // The feet follow the ground while it walks, stands, crouches or lands;
     // in the air and in dodges they let go.
     const AnimState state = c.animator->state();
-    const bool feetDown = input.grounded && !input.dodging && !input.dead &&
+    const bool feetDown = input.grounded && !input.dodging &&
                           (state == AnimState::Locomotion || state == AnimState::Crouch ||
-                           state == AnimState::Land || state == AnimState::Melee);
+                           state == AnimState::Land);
     FootPlacement feetAt{feet, facing, c.scale};
     feetAt.stride = c.animator->strideScale();
     feetAt.strideAxis = c.animator->strideAxis();
     placeFeet(i, feetAt, feetDown, frameSeconds, pose, model);
     shakeView(i, frameSeconds);
-    if (playing)
-      strikeWith(i, placement, model);
-    if (!c.hitCapsules.empty())
-      c.capsules = placeHitCapsules(c.hitCapsules, model, placement);
     c.skinning = skinningMatrices(asset->skeleton, model);
     // Show skeleton draws the bones instead of the body.
     const int shown = showSkeleton ? -1 : c.file->copies[c.copy].model;
     if (c.node->getModelId() != shown)
       c.node->setModelId(shown);
     c.node->setPose(feet, facing);
-    if (i == playedCharacter) {
-      // Where the powers' light leaves from: its right hand.
-      if (handBone == -2) {
-        handBone = -1;
-        for (int b = 0; b < static_cast<int>(asset->skeleton.bones.size()); ++b) {
-          const std::string &name = asset->skeleton.bones[b].name;
-          if (name.size() >= 9 && name.compare(name.size() - 9, 9, "RightHand") == 0) {
-            handBone = b;
-            break;
-          }
-        }
-      }
-      handPosition = handBone >= 0 ? glm::vec3(placement * model[handBone][3])
-                                   : feet + glm::vec3(0.0f, 0.75f * body.height(), 0.0f);
-    }
     if (showSkeleton)
       updateSkeletonLines(c, placement, model);
   }
@@ -2458,9 +2388,8 @@ void VulkanRenderer::loadCharacter() {
   if (!characterAsset) {
     spdlog::warn("Character not loaded, keeping the capsule: {}", error);
   } else {
-    // The Clips section edits the unarmed moves.
     for (const CharacterClip &clip : characterPanel.description.clips)
-      if (clip.stance == Stance::Unarmed && characterAsset->clip(clip.slot))
+      if (characterAsset->clip(clip.slot))
         loadedClipFiles[static_cast<size_t>(clip.slot)] = clip.file;
     // The clips to choose from: every FBX next to the character file.
     characterPanel.clipFiles = findFiles("Resources/Characters", {".fbx"});
@@ -4718,7 +4647,6 @@ void VulkanRenderer::cleanup() {
   imguiLayer.cleanup(device.getLogicalDevice());
   debugLinePass.cleanup(device.getLogicalDevice());
   effectsPass.cleanup(device.getLogicalDevice());
-  glowPass.cleanup(device.getLogicalDevice());
   particlePass.cleanup(device.getLogicalDevice());
   skinningPass.cleanup();
   characterFiles.clear(); // their preview buffers
@@ -5086,7 +5014,6 @@ void VulkanRenderer::recordPostCommands(VkCommandBuffer cmd,
     vkCmdDraw(cmd, 3, 1, 0, 0);
     vkCmdNextSubpass(cmd, VK_SUBPASS_CONTENTS_INLINE);
     recordTransparentPass(cmd, currentImage, viewport, scissor);
-    recordPowerGlows(cmd, currentImage, viewport, scissor);
     static const std::vector<EffectVertex> kNoStrips;
     effectsPass.upload(device, currentImage, playing ? effectStrips : kNoStrips);
     effectsPass.record(cmd, currentImage, descriptorManager.getVPSet(currentImage), viewport,
@@ -5774,19 +5701,6 @@ void VulkanRenderer::buildUi() {
   ui.viewProj = taaBaseProjection * sceneUbo.view;
   ui.sceneArea = sceneArea;
   ui.crosshair = playing && hasPlayer() && playerControls.aim;
-  ui.vitals = playing && playedCharacter >= 0 && playedCharacter < static_cast<int>(characters.size());
-  if (ui.vitals) {
-    const PowerTuning &pt = powerTuning();
-    const Focus &focus = powerController.focus();
-    ui.health = std::clamp(characters[playedCharacter].health.points / 100.0f, 0.0f, 1.0f);
-    ui.focus = pt.focusMax > 0.0f ? focus.value() / pt.focusMax : 0.0f;
-    ui.focusFloor = pt.focusMax > 0.0f ? pt.focusRegenUpTo / pt.focusMax : 0.0f;
-    ui.revealReady = pt.revealCooldown > 0.0f ? 1.0f - powerController.revealCooling() / pt.revealCooldown : 1.0f;
-    ui.burstReady = pt.burstCooldown > 0.0f ? 1.0f - powerController.burstCooling() / pt.burstCooldown : 1.0f;
-    ui.revealAfford = focus.value() >= pt.focusReveal;
-    ui.burstAfford = focus.value() >= pt.focusBurst;
-    ui.refusedFlash = powerRefused;
-  }
   ui.playPrompt = "";
   ui.onEditFinished = [this] { recordEdit(); };
   ui.modelFiles = &modelFiles;
@@ -5907,8 +5821,6 @@ void VulkanRenderer::recordImGuiCommands(VkCommandBuffer cmd, uint32_t imageInde
     sources.push_back(&skeletonLines);
   if (playing && physicsPanel.showLoads && !loadLines.empty())
     sources.push_back(&loadLines);
-  if (playing && !powerLines.empty())
-    sources.push_back(&powerLines);
   const std::vector<PhysicsDebugVertex> *lines = nullptr;
   if (sources.size() == 1) {
     lines = sources.front();

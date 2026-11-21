@@ -285,8 +285,7 @@ PlayerControls readPlayerControls(const FlyState &fly, bool typing,
   // as new after Tab.
   const bool jump = pressed(Action::Jump);
   const bool dodge = pressed(Action::Dodge);
-  const bool cast = pressed(Action::Fire), reveal = pressed(Action::Reveal),
-             burst = pressed(Action::Burst);
+  const bool throwPress = pressed(Action::Throw), explode = pressed(Action::Explode);
   PlayerControls controls;
   if (!fly.cameraMode || typing || asking)
     return controls;
@@ -299,11 +298,8 @@ PlayerControls readPlayerControls(const FlyState &fly, bool typing,
   controls.aim = held(Action::Aim);
   controls.jump = jump;
   controls.dodge = dodge;
-  controls.fire = held(Action::Fire);
-  controls.block = held(Action::Block);
-  controls.cast = cast;
-  controls.reveal = reveal;
-  controls.burst = burst;
+  controls.throwPress = throwPress;
+  controls.explode = explode;
   // InputManager's y counts up; the controls' counts down, like the screen.
   const glm::vec2 mouse = inputManager.getMouseDelta();
   controls.mouse = glm::vec2(mouse.x, -mouse.y);

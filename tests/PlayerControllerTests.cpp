@@ -224,9 +224,9 @@ TEST(capture_scripts_hold_keys_or_press_them_on_a_frame) {
   CHECK(!scriptedControls("w@10-20", 21).forward);
   c = scriptedControls("rmb d ctrl alt@3 s a", 3);
   CHECK(c.aim && c.right && c.crouch && c.dodge && c.back && c.left);
-  c = scriptedControls("lmb@4", 4); // fire, held like the aim
-  CHECK(c.fire && !c.aim);
-  CHECK(!scriptedControls("lmb@4", 5).fire);
+  c = scriptedControls("lmb@4", 4); // a throw, pressed that frame
+  CHECK(c.throwPress && !c.aim);
+  CHECK(!scriptedControls("lmb@4", 5).throwPress);
   c = scriptedControls("mu@2-3 mr@3", 3); // the mouse: 8 px a frame up, down, left, right
   CHECK_NEAR(c.mouse.y, -8.0, 1e-6);
   CHECK_NEAR(c.mouse.x, 8.0, 1e-6);
@@ -258,49 +258,9 @@ TEST(shift_runs_and_a_press_soon_after_letting_go_sprints) {
   CHECK(keys.update(true, kStep) == Gait::Run);
 }
 
-TEST(firing_from_the_hip_turns_him_to_the_camera_while_armed_and_a_second_after) {
-  Played p;
-  // Unarmed, the trigger does nothing to where he faces.
-  frame(p, pressing(&PlayerControls::fire));
-  CHECK(!p.player.decide().aim);
-  p.player.setArmed(true);
-  frame(p, pressing(&PlayerControls::fire));
-  CHECK(p.player.decide().aim);
-  CHECK(p.player.hipFiring());
-  // Let go: still facing the camera for about a second, then not.
-  frames(p, PlayerControls{}, 54);
-  CHECK(p.player.decide().aim);
-  frames(p, PlayerControls{}, 12);
-  CHECK(!p.player.decide().aim);
-  CHECK(!p.player.hipFiring());
-  // Aiming with the right mouse isn't hip fire.
-  frame(p, pressing(&PlayerControls::aim));
-  CHECK(p.player.decide().aim);
-  CHECK(!p.player.hipFiring());
-}
-
-TEST(capture_scripts_press_the_powers) {
-  CHECK(scriptedControls("q@3 e@8", 3).reveal);
-  CHECK(scriptedControls("q@3 e@8", 8).burst);
-  // The left mouse is held over its frames and pressed on the first.
-  CHECK(scriptedControls("lmb@5-9", 5).cast && scriptedControls("lmb@5-9", 5).fire);
-  CHECK(!scriptedControls("lmb@5-9", 6).cast && scriptedControls("lmb@5-9", 6).fire);
-}
-
-TEST(rooted_it_neither_moves_nor_jumps_nor_dodges) {
-  Played p;
-  frames(p, PlayerControls{}, 30); // settled on the floor
-  p.player.setRooted(true);
-  PlayerControls go;
-  go.forward = true;
-  go.jump = true;
-  go.dodge = true;
-  p.player.control(go, kStep);
-  const CharacterInput in = p.player.decide();
-  CHECK(in.move == glm::vec3(0.0f) && !in.jump && !in.dodge);
-  // Let go of it, a fresh press goes.
-  p.player.setRooted(false);
-  p.player.control(go, kStep);
-  const CharacterInput free = p.player.decide();
-  CHECK(free.move != glm::vec3(0.0f) && free.jump && free.dodge);
+TEST(capture_scripts_press_the_physics_gun_and_the_blast) {
+  // The left mouse throws on the first frame it covers, G sets off a blast.
+  CHECK(scriptedControls("lmb@5-9", 5).throwPress);
+  CHECK(!scriptedControls("lmb@5-9", 6).throwPress);
+  CHECK(scriptedControls("g@3", 3).explode && !scriptedControls("g@3", 4).explode);
 }

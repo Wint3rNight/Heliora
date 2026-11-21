@@ -21,11 +21,11 @@ enum class Action : uint8_t {
   Aim,
   Jump,
   Dodge,
-  Fire, // held, like the aim; its press throws what the powers hold
-  // The powers, each pressed: show what can be taken, a blast from the hand.
-  Reveal,
-  Burst,
-  Block, // held (melee)
+  // The playground's physics gun: the aim held takes hold of what the
+  // crosshair is on, Throw's press throws it; Explode sets off a blast where
+  // the crosshair is.
+  Throw,
+  Explode,
   Count
 };
 
@@ -50,7 +50,7 @@ bool reservedForEditor(InputBinding binding);
 
 class ControlBindings {
 public:
-  ControlBindings(); // the defaults: WASD, Left Shift, Left Ctrl, right mouse, Space, Left Alt, Q, left mouse, E
+  ControlBindings(); // the defaults: WASD, Left Shift, Left Ctrl, right mouse, Space, Left Alt, left mouse, G
   const InputBinding &operator[](Action action) const {
     return keys[static_cast<size_t>(action)];
   }

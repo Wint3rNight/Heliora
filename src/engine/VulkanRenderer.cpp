@@ -915,7 +915,7 @@ void VulkanRenderer::addEntryNode(const SceneModelEntry &entry, int modelId,
     const PhysicsBodyId id = physics->addBody(body);
     if (id.isValid()) {
       node->setPhysicsLink(static_cast<int>(physicsLinks.size()));
-      physicsLinks.push_back({node.get(), id, surfaceOf(entry.material)});
+      physicsLinks.push_back({node.get(), id, soundSurfaceOf(entry.material)});
     }
   }
   rootNode.addChild(std::move(node));
@@ -2548,7 +2548,7 @@ void VulkanRenderer::throwBall(glm::vec3 from, glm::vec3 direction, bool heavy) 
   if (!id.isValid())
     return; // world full; PhysicsWorld already logged it
   node->setPhysicsLink(static_cast<int>(physicsLinks.size()));
-  physicsLinks.push_back({node.get(), id, surfaceOf(ball.material)});
+  physicsLinks.push_back({node.get(), id, soundSurfaceOf(ball.material)});
   rootNode.addChild(std::move(node));
   ++physicsPanel.thrownBalls;
 }

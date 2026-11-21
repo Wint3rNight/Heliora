@@ -208,14 +208,9 @@ void VulkanRenderer::explode(glm::vec3 at, const Charge &charge) {
   blastLight = kBlastLightSeconds;
   blastLightAt = at + glm::vec3(0.0f, 0.5f, 0.0f);
   blastLightPower = kBlastLightPower * cube;
-  if (audio)
-    if (const SoundClip *boom = audio->load("Resources/Sounds/blast/boom_standin.ogg")) {
-      SoundParams params;
-      params.position = at;
-      params.loudness = 180.0f; // dB at 1 m (est.)
-      params.pitch = 0.4f;      // a deeper, longer report (a stand-in until a recorded blast)
-      audio->play(boom, params);
-    }
+  // 180 dB at 1 m (est.), a gunshot played at 0.4 pitch for a deeper, longer
+  // report until there's a recorded blast.
+  sound.playFile("Resources/Sounds/blast/boom_standin.ogg", at, 180.0f, 0.4f);
   if (playedCharacter >= 0 && playedCharacter < static_cast<int>(characters.size())) {
     LiveCharacter &player = characters[playedCharacter];
     const float pressure = peakOverpressure(

@@ -17,7 +17,7 @@
 #include <unordered_set>
 #include <vector>
 
-#include "AudioDevice.h"
+#include "SoundSystem.h"
 #include "EditorSelection.h"
 #include "AutoExposurePass.h"
 #include "BloomPass.h"
@@ -355,12 +355,8 @@ private:
     glm::vec2 viewKick{0.0f};
   };
   std::vector<LiveCharacter> characters;
-  // What a surface sounds like when stepped on or hit (step 1.5c), from its
-  // material.
-  enum class SoundSurface : uint8_t { Stone, Wood, Metal, Rubber, Ice, Rubble, Count };
-  static SoundSurface surfaceOf(const std::optional<std::string> &material);
   // Feet that came down this frame, where and on what (the ground body's
-  // userData): the footsteps' sounds come from these (step 1.5c).
+  // userData): the footsteps' sounds come from these.
   struct Footstep {
     glm::vec3 point{0.0f};
     uint64_t ground = 0;
@@ -369,31 +365,19 @@ private:
   };
   std::vector<Footstep> footsteps;
 
-  // Sound (step 1.5c, src/Sound.cpp): the device, opened at the first Play
-  // (a WAV file instead in capture runs with HELIORA_CAPTURE_AUDIO, silent
-  // in other captures), the clips, and what in the game makes a sound.
-  std::unique_ptr<AudioDevice> audio;
+  // Sound (SoundSystem, the audio layer): opened at the first Play (a WAV
+  // file instead in capture runs with HELIORA_CAPTURE_AUDIO, silent in other
+  // captures). The engine's side (src/engine/Sound.cpp) only says what a
+  // step or a hit landed on and where the listener is.
+  SoundSystem sound;
   SoundPanel soundPanel;
-  // A few recordings of each, one picked at random each time.
-  struct SoundSet {
-    std::vector<const SoundClip *> clips;
-  };
-  static constexpr size_t kSurfaces = static_cast<size_t>(SoundSurface::Count);
-  std::array<SoundSet, kSurfaces> footstepSounds;
-  std::array<SoundSet, kSurfaces> knockSounds; // light hits
-  std::array<SoundSet, kSurfaces> breakSounds; // heavy hits and breaking
-  uint32_t soundDice = 0x9e3779b9u;
-  glm::vec3 lastListener{0.0f};
-  bool listenerPlaced = false;
-  AudioMixerTuning sentTuning{}; // the last tuning sent, so it's sent only when it changes
   void startSound();
   void stopSound();
   // Each frame in play: the listener on the camera, then the footsteps.
   void updateSound(float seconds);
-  // Hits on breakables, before handleImpacts judges them: the loudest few.
+  // Hits on breakables, before handleImpacts judges them.
   void soundImpacts(const std::vector<PhysicsImpact> &impacts);
   SoundSurface surfaceUnder(uint64_t userData) const;
-  int playSound(const SoundSet &set, glm::vec3 where, float loudness);
   int playedCharacter = -1; // the one the player possesses, into characters
   // Every character from the scene, in edit or play mode: the old ones'
   // nodes and bodies go first. The GPU must be idle (a copy may be new).

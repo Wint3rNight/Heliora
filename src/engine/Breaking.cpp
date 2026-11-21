@@ -240,7 +240,7 @@ void VulkanRenderer::rebuildBreakables() {
     object.limits = {base.pullStrength * scale, base.pushStrength * scale,
                      base.slideStrength * scale, false, desc.friction};
     object.glued = entry.glued;
-    object.surface = surfaceOf(entry.material);
+    object.surface = soundSurfaceOf(entry.material);
     if (const Surface *worn = entry.texture.empty() ? nullptr : surface(entry.texture)) {
       object.texture = entry.texture;
       object.textureMetres = entry.textureSize > 0.0f ? entry.textureSize : worn->metres;

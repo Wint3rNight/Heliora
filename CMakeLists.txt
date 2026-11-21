@@ -104,109 +104,95 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(JoltPhysics)
 
-# Source File Management - Simplified
-# Note: Using GLOB is okay for small projects, but listing them is safer.
-file(GLOB_RECURSE ALL_SOURCES CONFIGURE_DEPENDS
-        "src/*.cpp"
-        "src/*.h"
-        "include/*.h"
-        "include/*.hpp"
-)
+# The engine in layers, one static library each, every layer seeing only the
+# headers of the layers below it (its own include/<layer> is PUBLIC, and
+# linking a lower layer brings that one's along). So a lower layer can't even
+# include a higher one's header: the build keeps the order.
+#
+#   core         maths, files, input, settings, the camera
+#   physics      Jolt behind PhysicsWorld, blasts, the physics gun's maths
+#   destruction  pre-cut pieces, their links, weight, rubble
+#   world        scenes, the scene graph, terrain, scattering, prefabs
+#   character    skeletons, clips, the animator, movement, controllers
+#   audio        the mixer and the sound device
+#   render       Vulkan: device, passes, models, textures, profiling
+#   editor       ImGui panels, selection, undo, the gizmo
+#   engine       the VulkanRenderer class that still ties them together,
+#                and main (the executable)
+#
+# Sources are found per folder (CONFIGURE_DEPENDS re-globs on a build).
+function(heliora_layer name)
+  file(GLOB_RECURSE layer_sources CONFIGURE_DEPENDS
+       ${CMAKE_CURRENT_SOURCE_DIR}/src/${name}/*.cpp)
+  add_library(heliora_${name} STATIC ${layer_sources})
+  target_include_directories(heliora_${name} PUBLIC
+          ${CMAKE_CURRENT_SOURCE_DIR}/include/${name})
+endfunction()
 
-# Vulkan-free game code, shared by the game and the tests so it compiles
-# once. Jolt is PUBLIC so everything linking this gets the same Jolt defines
-# and CPU flags.
-set(HELIORA_CORE_SOURCES
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/AnimationClip.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/AssetImport.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/CharacterAnimator.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/CharacterMovement.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/CharacterRoster.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/CharacterFile.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/CharacterSettings.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/Controls.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/EditHistory.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/GizmoMath.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/PhysicsWorld.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/Picking.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/PlayerController.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/PlayerStart.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/PoseBlend.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/Prefab.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/PrimitiveMesh.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/Scene.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/SceneNode.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/ScenePhysics.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/SceneViewport.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/SettingsFile.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/Skeleton.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/Skinning.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/Spawning.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/ShadowCascades.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/ThirdPersonCamera.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/Thumbnails.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/BreakGraph.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/Fracture.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/Frustum.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/Rubble.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/Stress.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/Outliner.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/EditorSelection.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/EffectGeometry.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/Particles.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/Inertialize.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/FootIk.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/AudioMixer.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/Blast.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/SpringKick.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/PhysicsGrab.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/Terrain.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/Scatter.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/Megascans.cpp
-)
-list(REMOVE_ITEM ALL_SOURCES ${HELIORA_CORE_SOURCES})
-add_library(heliora_core STATIC ${HELIORA_CORE_SOURCES})
+heliora_layer(core)
+# Vulkan-style depth [0,1] for all glm projection matrices. PUBLIC so every
+# layer, the game and the tests build glm's projections the same way.
+target_compile_definitions(heliora_core PUBLIC GLM_FORCE_DEPTH_ZERO_TO_ONE)
+target_link_libraries(heliora_core PUBLIC glm::glm glfw PRIVATE spdlog::spdlog)
+
+heliora_layer(physics)
+# Jolt is PUBLIC so everything above gets the same Jolt defines and CPU flags.
+target_link_libraries(heliora_physics PUBLIC heliora_core Jolt PRIVATE spdlog::spdlog)
 # PhysicsWorld.cpp subclasses Jolt's debug renderer, and Jolt is built with
 # -fno-rtti, so it has no typeinfo for that base class to link against.
-set_source_files_properties(src/PhysicsWorld.cpp PROPERTIES
+set_source_files_properties(src/physics/PhysicsWorld.cpp PROPERTIES
         COMPILE_OPTIONS -fno-rtti)
-target_include_directories(heliora_core PUBLIC
-        ${CMAKE_CURRENT_SOURCE_DIR}/include
-)
-target_link_libraries(heliora_core
-        PUBLIC glm::glm Jolt
-        PRIVATE spdlog::spdlog meshoptimizer
-)
-# Vulkan-style depth [0,1] for all glm projection matrices. PUBLIC so the core,
-# the game and the tests all build glm's projections the same way.
-target_compile_definitions(heliora_core PUBLIC GLM_FORCE_DEPTH_ZERO_TO_ONE)
 
-# Create the Executable
-add_executable(${PROJECT_NAME} ${ALL_SOURCES})
+heliora_layer(destruction)
+target_link_libraries(heliora_destruction PUBLIC heliora_core PRIVATE spdlog::spdlog)
 
-# Include Paths - Using PUBLIC/PRIVATE correctly
-target_include_directories(${PROJECT_NAME} PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/src
-        ${CMAKE_CURRENT_SOURCE_DIR}/include
-)
+heliora_layer(world)
+target_link_libraries(heliora_world PUBLIC heliora_physics heliora_destruction
+        PRIVATE spdlog::spdlog meshoptimizer)
+
+heliora_layer(character)
+target_link_libraries(heliora_character PUBLIC heliora_world PRIVATE spdlog::spdlog)
+if(TARGET assimp::assimp)
+        target_link_libraries(heliora_character PRIVATE assimp::assimp)
+else()
+        target_include_directories(heliora_character PRIVATE ${ASSIMP_INCLUDE_DIRS})
+        target_link_libraries(heliora_character PRIVATE ${ASSIMP_LIBRARIES})
+endif()
+
+heliora_layer(audio)
+target_link_libraries(heliora_audio PUBLIC heliora_core PRIVATE spdlog::spdlog ${CMAKE_DL_LIBS})
 # miniaudio (step 1.5c), one header plus stb_vorbis, built in AudioDevice.cpp
 # only; it opens the system's sound libraries at run time, hence dl.
-target_include_directories(${PROJECT_NAME} SYSTEM PRIVATE
+target_include_directories(heliora_audio SYSTEM PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/third_party/miniaudio)
-target_link_libraries(${PROJECT_NAME} PRIVATE ${CMAKE_DL_LIBS})
-set_source_files_properties(src/AudioDevice.cpp PROPERTIES COMPILE_OPTIONS "-w")
+set_source_files_properties(src/audio/AudioDevice.cpp PROPERTIES COMPILE_OPTIONS "-w")
 
-# Linking
+heliora_layer(render)
+target_link_libraries(heliora_render PUBLIC heliora_character Vulkan::Vulkan
+        PRIVATE spdlog::spdlog meshoptimizer Threads::Threads)
+if(TARGET assimp::assimp)
+        target_link_libraries(heliora_render PRIVATE assimp::assimp)
+else()
+        target_include_directories(heliora_render PRIVATE ${ASSIMP_INCLUDE_DIRS})
+        target_link_libraries(heliora_render PRIVATE ${ASSIMP_LIBRARIES})
+endif()
+
+heliora_layer(editor)
+target_link_libraries(heliora_editor PUBLIC heliora_render heliora_audio imgui_lib
+        PRIVATE spdlog::spdlog)
+
+# The executable: the engine class and main.
+file(GLOB_RECURSE ENGINE_SOURCES CONFIGURE_DEPENDS
+     ${CMAKE_CURRENT_SOURCE_DIR}/src/engine/*.cpp)
+add_executable(${PROJECT_NAME} ${ENGINE_SOURCES})
+target_include_directories(${PROJECT_NAME} PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/include/engine)
 target_link_libraries(${PROJECT_NAME} PRIVATE
-        Vulkan::Vulkan
-        glfw
-        glm::glm
+        heliora_editor
         spdlog::spdlog
         Threads::Threads
-        heliora_core
+        meshoptimizer
 )
-
-
 if(TARGET assimp::assimp)
         target_link_libraries(${PROJECT_NAME} PRIVATE assimp::assimp)
 else()
@@ -214,20 +200,10 @@ else()
         target_link_libraries(${PROJECT_NAME} PRIVATE ${ASSIMP_LIBRARIES})
 endif()
 
-target_link_libraries(${PROJECT_NAME} PRIVATE meshoptimizer imgui_lib)
-
 # tools/clip_survey (step 1.6): every animation clip measured and drawn, to
 # pick one for each move; run by hand: cmake --build build --target clip_survey
-add_executable(clip_survey EXCLUDE_FROM_ALL tools/clip_survey/main.cpp src/CharacterImport.cpp)
-target_include_directories(clip_survey PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/include)
-target_link_libraries(clip_survey PRIVATE heliora_core)
-if(TARGET assimp::assimp)
-        target_link_libraries(clip_survey PRIVATE assimp::assimp)
-else()
-        target_include_directories(clip_survey PRIVATE ${ASSIMP_INCLUDE_DIRS})
-        target_link_libraries(clip_survey PRIVATE ${ASSIMP_LIBRARIES})
-endif()
+add_executable(clip_survey EXCLUDE_FROM_ALL tools/clip_survey/main.cpp)
+target_link_libraries(clip_survey PRIVATE heliora_character)
 
 # Tests: no GPU needed. Run with `ctest --test-dir build --output-on-failure`.
 enable_testing()
@@ -281,8 +257,12 @@ add_executable(heliora_tests
         tests/InertializeTests.cpp
         tests/FootIkTests.cpp
         tests/AudioMixerTests.cpp
+        tests/SoundSystemTests.cpp
 )
-target_link_libraries(heliora_tests PRIVATE heliora_core)
+# The tests only reach the Vulkan-free parts, but link the render and editor
+# layers for the few pure files that live there (particles, shadow cascades,
+# the outliner); a static library only pulls in the objects used.
+target_link_libraries(heliora_tests PRIVATE heliora_editor)
 # Tests that check the shipped data files read them from the source tree.
 target_compile_definitions(heliora_tests PRIVATE HELIORA_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
 add_test(NAME heliora_tests COMMAND heliora_tests)

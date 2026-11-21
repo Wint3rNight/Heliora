@@ -10,6 +10,8 @@
 #include <assimp/config.h>
 #include <assimp/postprocess.h>
 #include <assimp/scene.h>
+#include <algorithm>
+#include <cctype>
 #include <filesystem>
 #include <limits>
 #include <spdlog/spdlog.h>
@@ -83,6 +85,11 @@ int ModelManager::loadModel(const std::string &modelFile,
     }
   }
 
+  std::string extension = inputPath.extension().string();
+  std::transform(extension.begin(), extension.end(), extension.begin(),
+                 [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+  const bool gltf = extension == ".gltf" || extension == ".glb";
+
   // get vector of all materials with 1:1 id placement
   std::vector<MaterialTextureNames> textureNames =
       MeshModel::LoadMaterials(scene);
@@ -100,6 +107,13 @@ int ModelManager::loadModel(const std::string &modelFile,
     materials[i].alphaMasked = textureNames[i].alphaMasked;
     materials[i].alphaBlended = textureNames[i].alphaBlended;
     materials[i].alphaCutoff = textureNames[i].alphaCutoff;
+    // Formats without glTF's alpha mode: an albedo whose alpha cuts holes
+    // is a cutout (leaves, railings), seen from both sides.
+    if (!gltf && !materials[i].alphaBlended &&
+        textureManager.cutsHoles(materials[i].albedoTextureId)) {
+      materials[i].alphaMasked = true;
+      materials[i].doubleSided = true;
+    }
   }
 
   std::vector<Mesh> modelMeshes = MeshModel::LoadNode(

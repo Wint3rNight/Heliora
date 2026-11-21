@@ -288,14 +288,7 @@ int VulkanRenderer::init(GLFWwindow *newWindow) {
 
     applySunAndFog();
 
-    // Left over from Sponza's torches. Off by default, see
-    // imguiEnablePointLights.
-    sceneUbo.pointLights[0].position = glm::vec4(8.5f, 4.5f, 2.0f, 1.0f);
-    sceneUbo.pointLights[0].colorIntensity =
-        glm::vec4(1.0f, 0.70f, 0.35f, 6.0f);
-    sceneUbo.pointLights[1].position = glm::vec4(-8.5f, 4.5f, -2.0f, 1.0f);
-    sceneUbo.pointLights[1].colorIntensity =
-        glm::vec4(1.0f, 0.68f, 0.32f, 6.0f);
+    // Point lights come from the scene's [light]s (applySunAndFog).
 
     sceneUbo.spotLights[0].position = glm::vec4(0.0f, 5.0f, 6.0f, 1.0f);
     sceneUbo.spotLights[0].direction =
@@ -313,8 +306,9 @@ int VulkanRenderer::init(GLFWwindow *newWindow) {
     sceneUbo.visualToggles =
         glm::vec4(imguiEdgeAA, imguiAlphaDither, imguiShadowSoftness,
                   imguiContactGrounding);
-    sceneUbo.lightCounts =
-        glm::ivec4(1, 0, 0x3f, 0); // z = lighting-isolation bit mask
+    sceneUbo.lightCounts = glm::ivec4(static_cast<int>(std::min(currentScene.lights.size(),
+                                                                 static_cast<size_t>(MAX_POINT_LIGHTS))),
+                                      0, 0x3f, 0); // z = lighting-isolation bit mask
 
     shadowPass.updateLightSpaceMatrices(sceneUbo, imguiCsmFar,
                                         imguiDrawDistance);
@@ -891,6 +885,17 @@ void VulkanRenderer::applySunAndFog() {
   sceneUbo.fogParams.y = fog.falloff;
   sceneUbo.fogParams.z = fog.max;
   sceneUbo.fogColour = glm::vec4(fog.color, 0.0f);
+  // The scene's point lights, on by default when it has any.
+  const size_t lights =
+      std::min(currentScene.lights.size(), static_cast<size_t>(MAX_POINT_LIGHTS));
+  for (size_t i = 0; i < lights; ++i) {
+    const SceneLight &light = currentScene.lights[i];
+    sceneUbo.pointLights[i].position = glm::vec4(light.position, 1.0f);
+    sceneUbo.pointLights[i].colorIntensity = glm::vec4(light.color, light.intensity);
+  }
+  if (static_cast<int>(lights) != sceneUbo.lightCounts.x)
+    imguiEnablePointLights = lights > 0;
+  sceneUbo.lightCounts.x = static_cast<int>(lights);
 }
 
 int VulkanRenderer::modelFor(const SceneModelEntry &entry) {

@@ -1,0 +1,24 @@
+# The Amazon Lumberyard Bistro (NVIDIA ORCA, CC BY 4.0, credited in
+# Resources/Models/CREDITS.md): a Paris street corner with a café, for the
+# renderer. Walk it, fly it, and try fog, the sun, night and the lights on
+# it. Not in git: Resources/Models/Bistro/ holds the FBX and its textures,
+# turned from DDS to PNG by tools/dds_to_png.py (next.md, "The Bistro").
+
+name = Bistro
+environment = Resources/Models/Bistro/san_giuseppe_bridge_4k.hdr
+
+# On the street by the café, looking down it.
+[camera]
+position = 8 1.7 23
+yaw = -105
+pitch = -3
+speed = 8
+
+[player]
+position = 7 0.5 16
+
+# The street, the buildings and everything on them, solid to walk on.
+[model]
+path = Resources/Models/Bistro/BistroExterior.fbx
+body = static
+collider = mesh

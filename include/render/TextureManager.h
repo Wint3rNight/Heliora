@@ -70,7 +70,12 @@ public:
   VkSampler   getTextureSampler() const { return textureSampler; }
   VkSampler   getSkyboxSampler()  const { return skyboxSampler; }
 
+  // Whether a texture's alpha cuts holes (more than 0.5% of texels under
+  // half): a model format without an alpha mode (FBX, OBJ) uses it as masked.
+  bool cutsHoles(int textureId) const { return cutoutTextures.contains(textureId); }
+
 private:
+  std::unordered_set<int> cutoutTextures;
   VkSampler textureSampler = VK_NULL_HANDLE;
   VkSampler skyboxSampler  = VK_NULL_HANDLE;
 

@@ -4,6 +4,14 @@ The folders below are gitignored (about 700 MB); get them again from these
 pages. Everything here is free to use in a game. CC0 needs no credit; CC BY
 4.0 needs the credit line given, in the game's credits.
 
+## The Bistro (`Bistro/`)
+
+The renderer's test scene since 2026-11-21 (`03_bistro.scene`, `04_bistro_night.scene`).
+
+| Files | What | Source | Licence |
+| --- | --- | --- | --- |
+| `BistroExterior.fbx`, `Textures/`, `san_giuseppe_bridge_4k.hdr`, `LICENSE.txt`, `README.txt` | Amazon Lumberyard Bistro v5.2, the exterior: a Paris street corner with a café, 2.8 million triangles, 132 metal-rough materials. Its DDS textures are PNG here (`tools/dds_to_png.py`, at most 1024 px); the sky came in its zip, from HDRI Haven | "Amazon Lumberyard Bistro, Open Research Content Archive (ORCA)", Amazon Lumberyard, 2017, http://developer.nvidia.com/orca/amazon-lumberyard-bistro (the zip: https://developer.nvidia.com/bistro) | CC BY 4.0: credit "Amazon Lumberyard Bistro, Open Research Content Archive (ORCA), Amazon Lumberyard" |
+
 ## Weapons (`Weapons/`)
 
 Not used by the game since 2026-11-20 (the shooter went; git tag `shooter-final` has the guns that used them). The files are still on disk, gitignored, for a weapon later.

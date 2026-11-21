@@ -204,6 +204,17 @@ struct SceneFog {
   bool operator==(const SceneFog &) const = default;
 };
 
+// A point light. The lit pass has four (MAX_POINT_LIGHTS), and the first
+// casts a shadow. Its light falls off as 1 / (1 + 0.1 d^2), times intensity.
+constexpr size_t kMaxSceneLights = 4;
+struct SceneLight {
+  glm::vec3 position{0.0f, 3.0f, 0.0f};
+  glm::vec3 color{1.0f, 0.8f, 0.55f}; // a warm lamp
+  float intensity = 20.0f;
+  SceneSectionInfo info;
+  bool operator==(const SceneLight &) const = default;
+};
+
 // Where the character starts when Play is pressed. One per scene at most.
 // yaw is in degrees about +y, 0 facing -z (CharacterMovement's way round,
 // in degrees like the rest of the file).
@@ -279,6 +290,7 @@ struct SceneDescription {
   SceneCameraPose camera;
   SceneSun sun;
   SceneFog fog;
+  std::vector<SceneLight> lights;
   std::optional<SceneTerrain> terrain;
   std::optional<SceneForest> forest;
   std::vector<SceneFoliage> foliage;

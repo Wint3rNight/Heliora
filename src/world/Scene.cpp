@@ -779,7 +779,7 @@ std::string lowered(std::string text) {
   return text;
 }
 
-enum class Section { Global, Camera, Sun, Fog, Terrain, Forest, Foliage, Player, Model, Grid, Ring, Character };
+enum class Section { Global, Camera, Sun, Fog, Light, Terrain, Forest, Foliage, Player, Model, Grid, Ring, Character };
 
 // What the parser carries from line to line.
 struct SceneParser {
@@ -793,6 +793,7 @@ struct SceneParser {
   int terrainLine = 0;
   int forestLine = 0;
   std::vector<int> foliageLines;
+  std::vector<int> lightLines;
   // Comment lines wait here for the section below them. The block at the
   // very top is the header instead, if a blank line or a key follows it.
   std::string pendingComment;
@@ -820,6 +821,13 @@ void openSection(SceneParser &p, const std::string &line, int lineNumber) {
     p.section = Section::Fog;
     scene.fog.info.comment = p.takeComment();
     p.fogLine = lineNumber;
+  } else if (name == "light") {
+    if (scene.lights.size() >= kMaxSceneLights)
+      parseError(lineNumber, "at most " + std::to_string(kMaxSceneLights) +
+                                 " [light]s: the lit pass has that many");
+    p.section = Section::Light;
+    scene.lights.emplace_back().info.comment = p.takeComment();
+    p.lightLines.push_back(lineNumber);
   } else if (name == "terrain") {
     if (scene.terrain)
       parseError(lineNumber, "only one [terrain] per scene");
@@ -929,6 +937,18 @@ void fogKey(SceneFog &fog, const std::string &key, const std::string &value,
     fog.color = parseVec3(value, lineNumber);
   else
     parseError(lineNumber, "unknown fog key '" + key + "'");
+}
+
+void lightKey(SceneLight &light, const std::string &key, const std::string &value,
+              int lineNumber) {
+  if (key == "position")
+    light.position = parseVec3(value, lineNumber);
+  else if (key == "color")
+    light.color = parseVec3(value, lineNumber);
+  else if (key == "intensity")
+    light.intensity = parseFloat(value, lineNumber);
+  else
+    parseError(lineNumber, "unknown light key '" + key + "'");
 }
 
 // Exactly count numbers.
@@ -1147,6 +1167,9 @@ void applyKey(SceneParser &p, const std::string &key, const std::string &value,
   case Section::Sun:
     sunKey(scene.sun, key, value, lineNumber);
     break;
+  case Section::Light:
+    lightKey(scene.lights.back(), key, value, lineNumber);
+    break;
   case Section::Fog:
     fogKey(scene.fog, key, value, lineNumber);
     break;
@@ -1183,6 +1206,11 @@ void checkParsedScene(const SceneParser &p, const std::string &path) {
   const SceneDescription &scene = p.scene;
   checkSun(scene.sun, p.sunLine);
   checkFog(scene.fog, p.fogLine);
+  for (size_t i = 0; i < scene.lights.size(); ++i)
+    if (!(scene.lights[i].intensity >= 0.0f))
+      throw std::runtime_error("scene parse error, [light] at line " +
+                               std::to_string(p.lightLines[i]) +
+                               ": 'intensity' must be 0 or more");
   if (const SceneTerrain *t = scene.terrain ? &*scene.terrain : nullptr;
       t && (t->desc.samples < 2 || t->desc.samples > 4097 || !(t->desc.size > 0.0f) ||
             t->playRadius < 0.0f))
@@ -1403,6 +1431,15 @@ std::string write(const SceneDescription &scene) {
       writeKey(out, "max", formatFloat(scene.fog.max));
     if (scene.fog.color != d.color)
       writeKey(out, "color", formatVec3(scene.fog.color));
+  }
+  for (const SceneLight &light : scene.lights) {
+    const SceneLight d;
+    writeHeader(out, light.info, "light");
+    writeKey(out, "position", formatVec3(light.position));
+    if (light.color != d.color)
+      writeKey(out, "color", formatVec3(light.color));
+    if (light.intensity != d.intensity)
+      writeKey(out, "intensity", formatFloat(light.intensity));
   }
   if (scene.terrain) {
     const SceneTerrain &st = *scene.terrain;

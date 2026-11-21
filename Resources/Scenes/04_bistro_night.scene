@@ -1,0 +1,55 @@
+# The Bistro at night (03_bistro.scene by day): moonlight, a low dark fog,
+# and four of the street lamps by the café lit. The renderer has four point
+# lights and the first casts a shadow, so the rest of the lamps stay dark
+# until there's clustered lighting (next.md, "The Bistro").
+
+name = Bistro at night
+environment = Resources/HDRIs/qwantani_moon_noon_puresky_2k.hdr
+sky_brightness = 0.04
+
+# The moon, high and cold.
+[sun]
+direction = 0.35 -1 0.5
+color = 0.62 0.72 1
+intensity = 0.12
+
+# A damp night's haze, dark: the fog isn't lit, it's this colour.
+[fog]
+density = 0.035
+falloff = 0.15
+max = 0.85
+color = 0.025 0.03 0.045
+
+# The street lamps round the café, just under their lanterns. The first one
+# casts a shadow.
+[light]
+position = 12.5 6.5 13.85
+intensity = 5
+
+[light]
+position = -2.8 6.5 16.06
+intensity = 5
+
+[light]
+position = -3.33 6.5 7.44
+intensity = 5
+
+[light]
+position = -15.44 6.5 3.34
+intensity = 5
+
+# On the street by the café, looking down it.
+[camera]
+position = 8 1.7 23
+yaw = -105
+pitch = -3
+speed = 8
+
+[player]
+position = 7 0.5 16
+
+# The street, the buildings and everything on them, solid to walk on.
+[model]
+path = Resources/Models/Bistro/BistroExterior.fbx
+body = static
+collider = mesh

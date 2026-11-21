@@ -410,6 +410,19 @@ MeshModel::LoadMaterials(const aiScene *scene) {
       textureList[i].roughness = textureList[i].metallic;
     }
 
+    // Metal-rough pipelines that export FBX (Lumberyard's, the ORCA Bistro)
+    // put roughness and metalness packed in one map in the specular slot,
+    // in the channels glTF packs them in (green, blue): with nothing else
+    // for them, it's that. Its red is meant to be occlusion, but the
+    // Bistro's is 0 everywhere, which would take away all ambient light, so
+    // it isn't used for that.
+    if (textureList[i].metallic.empty() && textureList[i].roughness.empty() &&
+        mat->GetTextureCount(aiTextureType_SPECULAR) &&
+        mat->GetTexture(aiTextureType_SPECULAR, 0, &path) == AI_SUCCESS) {
+      textureList[i].metallic = filenameFromAssimpPath(path);
+      textureList[i].roughness = textureList[i].metallic;
+    }
+
     // AO
     if (mat->GetTextureCount(aiTextureType_AMBIENT_OCCLUSION) &&
         mat->GetTexture(aiTextureType_AMBIENT_OCCLUSION, 0, &path) ==

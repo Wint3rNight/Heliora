@@ -108,3 +108,6 @@ Resources/Models/Nature/
 # Megascans from Fab (free since 2026-11): the Fab Standard License forbids
 # sharing the raw files, so they stay on this machine.
 Resources/Models/Megascans/
+# The Amazon Lumberyard Bistro (CC BY 4.0, NVIDIA ORCA): 1.7 GB, too big for
+# git. Its FBX and its textures turned to PNG by tools/dds_to_png.py.
+Resources/Models/Bistro/

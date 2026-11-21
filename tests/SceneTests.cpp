@@ -1181,3 +1181,29 @@ TEST(a_model_can_stand_on_the_generated_ground) {
   CHECK(!parseText("[model]\npath = rock.gltf\n").models[0].onGround);
   CHECK(errorOf("[model]\npath = rock.gltf\non_ground = maybe\n").find("line 3") != std::string::npos);
 }
+
+TEST(a_scene_can_have_point_lights_and_writes_them_back) {
+  const SceneDescription s = parseText(R"(
+# The café's lamp: the first light casts a shadow.
+[light]
+position = 1 7.5 2
+color = 1 0.8 0.55
+intensity = 40
+
+[light]
+position = -3 7.5 7
+)");
+  CHECK(s.lights.size() == 2);
+  CHECK(s.lights[0].position == glm::vec3(1.0f, 7.5f, 2.0f));
+  CHECK(s.lights[0].color == glm::vec3(1.0f, 0.8f, 0.55f) && s.lights[0].intensity == 40.0f);
+  CHECK(s.lights[0].info.comment.find("first light") != std::string::npos);
+  CHECK(s.lights[1].intensity == SceneLight{}.intensity);
+  CHECK(parseText(SceneIO::write(s)) == s);
+  // The lit pass has four; a fifth, or a light below zero, says where.
+  std::string five;
+  for (int i = 0; i < 5; ++i)
+    five += "[light]\nposition = 0 2 0\n";
+  CHECK(errorOf(five).find("line 9") != std::string::npos);
+  CHECK(errorOf("[light]\nintensity = -1\n").find("line 1") != std::string::npos);
+  CHECK(errorOf("[light]\nradius = 3\n").find("line 2") != std::string::npos);
+}

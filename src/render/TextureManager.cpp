@@ -989,6 +989,12 @@ int TextureManager::createTextureImage(const std::string &filename,
   VkDeviceSize sz;
   unsigned char *data = loadTextureFile(filename, &w, &h, &sz);
   int idx = createTextureImageFromPixels(cacheKey, data, w, h, device);
+  size_t holes = 0;
+  const size_t texels = static_cast<size_t>(w) * static_cast<size_t>(h);
+  for (size_t i = 0; i < texels; ++i)
+    holes += data[i * 4 + 3] < 128;
+  if (holes * 200 > texels)
+    cutoutTextures.insert(idx);
   stbi_image_free(data);
   return idx;
 }
@@ -1190,12 +1196,22 @@ TextureManager::resolveTexturePath(const std::string &filename) const {
     candidates.push_back(mdir / input.filename());
     candidates.push_back(mdir / input);
     // normalizeTextureKey drops a leading "textures/", and that's where
-    // Poly Haven's glTF files keep their images.
+    // Poly Haven's glTF files keep their images (the Bistro's in Textures/).
     candidates.push_back(mdir / "textures" / input.filename());
+    candidates.push_back(mdir / "Textures" / input.filename());
   }
   for (const auto &c : candidates)
     if (std::filesystem::exists(c))
       return c.string();
+  // stb_image can't read DDS: one turned to PNG beside it stands in
+  // (tools/dds_to_png.py).
+  std::string extension = input.extension().string();
+  std::transform(extension.begin(), extension.end(), extension.begin(),
+                 [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+  if (extension == ".dds")
+    for (auto c : candidates)
+      if (std::filesystem::exists(c.replace_extension(".png")))
+        return c.string();
   return candidates.front().string();
 }
 

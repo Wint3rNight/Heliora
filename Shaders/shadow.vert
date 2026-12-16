@@ -14,6 +14,6 @@ layout(push_constant) uniform ShadowPush {
 } pushShadow;
 
 void main() {
-  gl_Position = pushShadow.lightSpaceMatrix * pushShadow.model * vec4(pos, 1.0);
+  gl_Position = pushShadow.lightSpaceMatrix * (pushShadow.model * vec4(pos, 1.0));
   fragUV = uv;
 }

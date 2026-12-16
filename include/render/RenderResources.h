@@ -69,8 +69,6 @@ public:
 
   void registerImage(const RenderImageDesc &desc);
   void unregisterImage(VkImage image);
-  bool hasImage(VkImage image) const;
-  const RenderImageState *findImage(VkImage image) const;
 
   void noteLayout(VkImage image, VkImageLayout layout,
                   VkPipelineStageFlags stage, VkAccessFlags access);
@@ -81,8 +79,6 @@ public:
                   VkAccessFlags dstAccess,
                   const VkImageSubresourceRange *rangeOverride = nullptr,
                   uint32_t dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED);
-
-  std::vector<RenderImageState> snapshot() const;
 
 private:
   std::vector<FrameRenderTargets> frames;

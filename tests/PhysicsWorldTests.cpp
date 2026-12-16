@@ -392,6 +392,32 @@ TEST(static_mesh_collider_stops_a_ball) {
   CHECK(y > 0.1f && y < 0.3f); // resting on the triangles, radius 0.2
 }
 
+// Stop throws the world away and makes a new one; the Bistro's collision took
+// half a second to build again each time.
+TEST(a_new_world_uses_the_shape_the_last_one_built) {
+  PhysicsMeshPart ground;
+  ground.positions = {{-5.0f, 0.0f, -5.0f}, {-5.0f, 0.0f, 5.0f}, {5.0f, 0.0f, 5.0f}, {5.0f, 0.0f, -5.0f}};
+  ground.indices = {0, 1, 2, 0, 2, 3};
+  PhysicsBodyDesc mesh;
+  mesh.shape = PhysicsShape::TriangleMesh;
+  mesh.motion = PhysicsMotion::Static;
+  mesh.parts = partsOf({ground});
+  {
+    PhysicsWorld first;
+    first.addBody(mesh);
+  }
+  const auto built = mesh.parts->built;
+  CHECK(built != nullptr);
+
+  PhysicsWorld second;
+  second.addBody(mesh);
+  CHECK(mesh.parts->built == built);
+  const PhysicsBodyId ball = dropBall(second, {0.0f, 2.0f, 0.0f});
+  stepFor(second, 180);
+  const float y = second.pose(ball).position.y;
+  CHECK(y > 0.1f && y < 0.3f);
+}
+
 TEST(flat_points_fall_back_to_a_box) {
   PhysicsWorld world;
   PhysicsMeshPart flat; // a square with no thickness

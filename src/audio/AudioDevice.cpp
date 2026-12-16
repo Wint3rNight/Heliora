@@ -138,8 +138,6 @@ AudioDevice::~AudioDevice() {
     ma_encoder_uninit(&impl->encoder);
 }
 
-int AudioDevice::sampleRate() const { return kRate; }
-
 const SoundClip *AudioDevice::load(const std::string &path, bool inWorld) {
   const std::string key = path + (inWorld ? "#1" : "#2");
   if (auto it = impl->clips.find(key); it != impl->clips.end())

@@ -25,7 +25,6 @@ public:
   // --- Mouse state ---
   glm::vec2 getMouseDelta() const;
   glm::vec2 getMousePosition() const;
-  void resetMouseDelta();
   bool isMouseButtonPressed(int button) const;
   // True in the frame a button goes down, like wasKeyJustPressed.
   bool wasMouseButtonJustPressed(int button);

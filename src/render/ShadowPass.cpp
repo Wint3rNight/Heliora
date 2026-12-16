@@ -262,40 +262,46 @@ void ShadowPass::drawCasters(VkCommandBuffer cmd,
   VkCullModeFlags lastCull = defaultCull;
   vkCmdSetCullMode(cmd, defaultCull);
   const Mesh *boundMesh = nullptr;
-  for (const MeshInstance &instance : meshes) {
-    if (planes && !sphereInFrustum(planes, instance.center, instance.radius))
-      continue;
+  // Solid casters first, then the cutouts, so the pipeline changes once.
+  for (const bool cutout : {false, true}) {
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                      pipeline.getShadowPipeline(cutout));
+    for (const MeshInstance &instance : meshes) {
+      const Mesh *mesh = instance.mesh;
+      const Material &material = mesh->getMaterial();
+      if (material.alphaMasked != cutout ||
+          (planes && !sphereInFrustum(planes, instance.center, instance.radius)))
+        continue;
 
-    const Mesh *mesh = instance.mesh;
-    const Material &material = mesh->getMaterial();
-    const VkCullModeFlags wantCull =
-        material.doubleSided ? VK_CULL_MODE_NONE : defaultCull;
-    if (wantCull != lastCull) {
-      vkCmdSetCullMode(cmd, wantCull);
-      lastCull = wantCull;
-    }
+      const VkCullModeFlags wantCull =
+          material.doubleSided ? VK_CULL_MODE_NONE : defaultCull;
+      if (wantCull != lastCull) {
+        vkCmdSetCullMode(cmd, wantCull);
+        lastCull = wantCull;
+      }
 
-    ShadowPushConstants push{};
-    push.model = instance.node->getGlobalTransform();
-    push.lightSpaceMatrix = lightMatrix;
-    push.albedoIdx = static_cast<uint32_t>(material.albedoTextureId);
-    push.materialFlags = shadowMaterialFlags(material);
-    push.alphaCutoff255 = alphaCutoff255(material);
-    vkCmdPushConstants(cmd, pipeline.getShadowLayout(),
-                       VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
-                       0, sizeof(ShadowPushConstants), &push);
-    // Shadows always use LOD 0: Sponza's thin casters lost exactly the
-    // triangles that should block the sun at lower LODs. Copies of one shape
-    // share a mesh, so the buffers are only bound when it changes.
-    if (mesh != boundMesh) {
-      VkBuffer vertexBuffer[] = {mesh->getVertexBuffer()};
-      VkDeviceSize offset[] = {0};
-      vkCmdBindVertexBuffers(cmd, 0, 1, vertexBuffer, offset);
-      vkCmdBindIndexBuffer(cmd, mesh->getIndexBuffer(0), 0,
-                           VK_INDEX_TYPE_UINT32);
-      boundMesh = mesh;
+      ShadowPushConstants push{};
+      push.model = instance.node->getGlobalTransform();
+      push.lightSpaceMatrix = lightMatrix;
+      push.albedoIdx = static_cast<uint32_t>(material.albedoTextureId);
+      push.materialFlags = shadowMaterialFlags(material);
+      push.alphaCutoff255 = alphaCutoff255(material);
+      vkCmdPushConstants(cmd, pipeline.getShadowLayout(),
+                         VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+                         0, sizeof(ShadowPushConstants), &push);
+      // Shadows always use LOD 0: Sponza's thin casters lost exactly the
+      // triangles that should block the sun at lower LODs. Copies of one shape
+      // share a mesh, so the buffers are only bound when it changes.
+      if (mesh != boundMesh) {
+        VkBuffer vertexBuffer[] = {mesh->getVertexBuffer()};
+        VkDeviceSize offset[] = {0};
+        vkCmdBindVertexBuffers(cmd, 0, 1, vertexBuffer, offset);
+        vkCmdBindIndexBuffer(cmd, mesh->getIndexBuffer(0), 0,
+                             VK_INDEX_TYPE_UINT32);
+        boundMesh = mesh;
+      }
+      vkCmdDrawIndexed(cmd, mesh->getIndexCount(0), 1, 0, 0, 0);
     }
-    vkCmdDrawIndexed(cmd, mesh->getIndexCount(0), 1, 0, 0, 0);
   }
 }
 
@@ -337,8 +343,6 @@ void ShadowPass::recordCsm(VkCommandBuffer cmd,
     vkCmdBeginRenderPass(cmd, &rpbi, VK_SUBPASS_CONTENTS_INLINE);
     vkCmdSetViewport(cmd, 0, 1, &viewport);
     vkCmdSetScissor(cmd, 0, 1, &scissor);
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                      pipeline.getShadowPipeline());
     VkDescriptorSet bindlessSet = descriptorManager.getBindlessSet();
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
                             pipeline.getShadowLayout(), 0, 1, &bindlessSet, 0,
@@ -349,17 +353,18 @@ void ShadowPass::recordCsm(VkCommandBuffer cmd,
                 sceneUbo.lightSpaceMatrices[cascade], pipeline, defaultCull);
     // The instanced groups, each with its copies' transforms from its
     // instance buffer. The descriptor set stays bound: same layout.
-    bool instancedBound = false;
+    VkPipeline boundPipeline = VK_NULL_HANDLE;
     for (const ShadowInstancedCaster &caster : instanced) {
       if (!caster.mesh || caster.count == 0 ||
           (cullShadowCasters && !sphereInFrustum(casterPlanes, caster.center, caster.radius)))
         continue;
-      if (!instancedBound) {
-        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                          pipeline.getShadowInstancedPipeline());
-        instancedBound = true;
-      }
       const Material &material = caster.mesh->getMaterial();
+      const VkPipeline wantPipeline =
+          pipeline.getShadowInstancedPipeline(material.alphaMasked);
+      if (wantPipeline != boundPipeline) {
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, wantPipeline);
+        boundPipeline = wantPipeline;
+      }
       vkCmdSetCullMode(cmd, material.doubleSided ? VK_CULL_MODE_NONE : defaultCull);
       ShadowPushConstants push{};
       push.model = glm::mat4(1.0f);
@@ -417,8 +422,6 @@ void ShadowPass::recordPoint(VkCommandBuffer cmd,
     vkCmdBeginRenderPass(cmd, &rpbi, VK_SUBPASS_CONTENTS_INLINE);
     vkCmdSetViewport(cmd, 0, 1, &viewport);
     vkCmdSetScissor(cmd, 0, 1, &scissor);
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                      pipeline.getShadowPipeline());
     VkDescriptorSet bindlessSet = descriptorManager.getBindlessSet();
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
                             pipeline.getShadowLayout(), 0, 1, &bindlessSet, 0,

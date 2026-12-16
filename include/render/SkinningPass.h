@@ -34,7 +34,6 @@ public:
   bool hasCopy(int copy) const {
     return copy >= 0 && copy < static_cast<int>(copies.size());
   }
-  size_t vertexCount(int copy) const;
 
   // This frame slot's skinning matrices for a copy. Call after the slot's
   // fence, since the frame two before may still be reading them until then.

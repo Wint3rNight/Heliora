@@ -1,4 +1,5 @@
 #include "TextureManager.h"
+#include "BrdfLut.h"
 #include "DescriptorManager.h"
 #include "RenderResources.h"
 #include "Utilities.h"
@@ -481,41 +482,8 @@ int TextureManager::loadBrdfLut(const VulkanDevice &device) {
   if (it != textureMap.end())
     return it->second;
 
-  for (const char *rel :
-       {"Resources/LUTs/ibl_brdf_lut.png", "LUTs/ibl_brdf_lut.png",
-        "../Resources/LUTs/ibl_brdf_lut.png"}) {
-    if (std::filesystem::exists(rel)) {
-      int w, h, c;
-      unsigned char *data = stbi_load(rel, &w, &h, &c, STBI_rgb_alpha);
-      if (data) {
-        int idx = createTextureImageFromPixels(cacheKey, data, w, h, device);
-        stbi_image_free(data);
-        return idx;
-      }
-    }
-  }
-
-  const uint32_t sz = 256;
-  std::vector<uint8_t> pixels(sz * sz * 4);
-  for (uint32_t r = 0; r < sz; r++) {
-    float roughness = (r + 0.5f) / sz;
-    float a = roughness * roughness;
-    for (uint32_t n = 0; n < sz; n++) {
-      float NdotV = (n + 0.5f) / sz;
-      float k = a / 2.0f;
-      float A = NdotV / (NdotV * (1.0f - k) + k);
-      float fres = std::pow(1.0f - NdotV, 5.0f);
-      float scale = A * (1.0f - fres);
-      float bias = A * fres;
-      size_t idx = (r * sz + n) * 4;
-      pixels[idx + 0] =
-          static_cast<uint8_t>(std::clamp(scale, 0.0f, 1.0f) * 255.0f);
-      pixels[idx + 1] =
-          static_cast<uint8_t>(std::clamp(bias, 0.0f, 1.0f) * 255.0f);
-      pixels[idx + 2] = 0;
-      pixels[idx + 3] = 255;
-    }
-  }
+  constexpr uint32_t sz = 64;
+  const std::vector<uint8_t> pixels = bakeBrdfLut(sz);
   return createTextureImageFromPixels(cacheKey, pixels.data(), sz, sz, device);
 }
 

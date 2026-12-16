@@ -47,8 +47,6 @@ void SceneNode::setPose(glm::vec3 position, glm::quat rotation) {
   localDirty = true;
 }
 
-glm::mat4 SceneNode::getLocalTransform() const { return localTransform; }
-
 glm::mat4 SceneNode::getGlobalTransform() const { return globalTransform; }
 
 glm::mat4 SceneNode::getNormalMatrix() const { return cachedNormalMatrix; }

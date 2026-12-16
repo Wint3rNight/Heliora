@@ -50,9 +50,6 @@ public:
   void ProcessMouseMovement(float xoffset, float yoffset,
                             bool constrainPitch = true);
 
-  // processes input received from a mouse scroll-wheel event.
-  void ProcessMouseScroll(float yoffset);
-
   void SetPose(const glm::vec3 &position, float yaw, float pitch);
 
 private:

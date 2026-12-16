@@ -26,121 +26,17 @@
 #include <array>
 #include <cfloat>
 #include <cmath>
-#include <condition_variable>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
-#include <deque>
-#include <exception>
 #include <filesystem>
 #include <fstream>
 #include <functional>
 #include <limits>
 #include <memory>
-#include <mutex>
 #include <stdexcept>
-#include <thread>
 #include <utility>
 #include <vector>
-
-class CommandThreadPool {
-public:
-  explicit CommandThreadPool(uint32_t workerCount) {
-    workers.reserve(workerCount);
-    for (uint32_t i = 0; i < workerCount; ++i)
-      workers.emplace_back([this] { workerLoop(); });
-  }
-
-  ~CommandThreadPool() {
-    {
-      std::lock_guard<std::mutex> lock(mutex);
-      stopping = true;
-    }
-    workCv.notify_all();
-    for (std::thread &worker : workers) {
-      if (worker.joinable())
-        worker.join();
-    }
-  }
-
-  uint32_t size() const { return static_cast<uint32_t>(workers.size()); }
-
-  void dispatch(uint32_t taskCount,
-                const std::function<void(uint32_t)> &callback) {
-    if (taskCount == 0)
-      return;
-
-    {
-      std::lock_guard<std::mutex> lock(mutex);
-      firstException = nullptr;
-      outstandingTasks += taskCount;
-      for (uint32_t i = 0; i < taskCount; ++i) {
-        tasks.emplace_back([this, callback, i] {
-          try {
-            callback(i);
-          } catch (...) {
-            std::lock_guard<std::mutex> lock(mutex);
-            if (!firstException)
-              firstException = std::current_exception();
-          }
-        });
-      }
-    }
-
-    workCv.notify_all();
-    waitIdle();
-
-    std::exception_ptr failure;
-    {
-      std::lock_guard<std::mutex> lock(mutex);
-      failure = firstException;
-      firstException = nullptr;
-    }
-    if (failure)
-      std::rethrow_exception(failure);
-  }
-
-private:
-  void waitIdle() {
-    std::unique_lock<std::mutex> lock(mutex);
-    doneCv.wait(lock, [this] {
-      return tasks.empty() && outstandingTasks == 0;
-    });
-  }
-
-  void workerLoop() {
-    while (true) {
-      std::function<void()> task;
-      {
-        std::unique_lock<std::mutex> lock(mutex);
-        workCv.wait(lock, [this] { return stopping || !tasks.empty(); });
-        if (stopping && tasks.empty())
-          return;
-        task = std::move(tasks.front());
-        tasks.pop_front();
-      }
-
-      task();
-
-      {
-        std::lock_guard<std::mutex> lock(mutex);
-        if (outstandingTasks > 0)
-          --outstandingTasks;
-        if (tasks.empty() && outstandingTasks == 0)
-          doneCv.notify_all();
-      }
-    }
-  }
-
-  std::vector<std::thread> workers;
-  std::deque<std::function<void()>> tasks;
-  mutable std::mutex mutex;
-  std::condition_variable workCv;
-  std::condition_variable doneCv;
-  uint32_t outstandingTasks = 0;
-  bool stopping = false;
-  std::exception_ptr firstException;
-};
 
 VulkanRenderer::VulkanRenderer() {}
 
@@ -268,12 +164,12 @@ int VulkanRenderer::init(GLFWwindow *newWindow) {
     // 11. Synchronization
     createSynchronization();
     createAsyncFrameCommandBuffers();
-    createThreadedCommandResources();
 
     // 12. Performance metrics
     QueueFamilyIndices qi = device.getQueueFamilies();
     metrics.init(device.getLogicalDevice(), device.getPhysicalDevice(),
-                 static_cast<uint32_t>(qi.graphicsFamily), MAX_FRAMES_DRAWS);
+                 static_cast<uint32_t>(qi.graphicsFamily),
+                 static_cast<uint32_t>(qi.computeFamily), MAX_FRAMES_DRAWS);
 
     // 13. Scene UBO defaults
     rebuildProjection();
@@ -439,7 +335,7 @@ int VulkanRenderer::createPrimitiveModel(const SceneModelEntry &entry) {
 
 // Everything the Save settings buttons keep, with the range a value from
 // the file must be in. Diagnostic switches are left out on purpose (GPU-
-// driven, HZB, threaded recording, min candidates, uncapped present, the
+// driven, HZB, min candidates, uncapped present, the
 // debug view, geometric normals and the lighting isolation boxes): they start
 // at the code defaults every launch, so one left off after a test can't skew
 // later measurements.
@@ -1572,6 +1468,11 @@ bool VulkanRenderer::loadSceneAt(int index) {
       spdlog::warn("Couldn't write {}", lastScenePath());
   }
   return true;
+}
+
+void VulkanRenderer::leaveNoTrace() {
+  rememberScene = false;
+  imguiLayer.keepLayoutFile();
 }
 
 std::string VulkanRenderer::lastScenePath() const {
@@ -2941,8 +2842,6 @@ void VulkanRenderer::updateScene(float frameSeconds) {
     playSeconds += frameSeconds;
   rootNode.update(glm::mat4(1.0f), playSeconds);
 }
-
-SceneNode &VulkanRenderer::getRootNode() { return rootNode; }
 
 void VulkanRenderer::updateCameraView(const glm::mat4 &viewMatrix,
                                       const glm::vec3 &cameraPosition) {
@@ -4680,7 +4579,6 @@ void VulkanRenderer::cleanup() {
   asyncComputeTimeline.clear();
   asyncComputeTimelineValue.clear();
   cleanupAsyncFrameCommandBuffers();
-  cleanupThreadedCommandResources();
 
   pipeline.cleanup(device.getLogicalDevice());
   pipelineCache.cleanup(device.getLogicalDevice());
@@ -4729,11 +4627,6 @@ static void sortGBufferDrawItemsForState(std::vector<GBufferDrawItem> &items) {
   }
 }
 
-struct GBufferStateStats {
-  uint32_t pipelineBinds = 0;
-  uint32_t dynamicStateChanges = 0;
-};
-
 struct TransparentDrawItem {
   GBufferDrawKind kind = GBufferDrawKind::Mesh;
   const Mesh *mesh = nullptr;
@@ -4746,42 +4639,6 @@ struct TransparentDrawItem {
   uint32_t indexCount = 0;
   float distanceSq = 0.0f;
 };
-
-static GBufferStateStats estimateGBufferStateStats(
-    const std::vector<GBufferDrawItem> &items, uint32_t partitionCount) {
-  GBufferStateStats stats{};
-  partitionCount = std::max(1u, partitionCount);
-
-  for (uint32_t partition = 0; partition < partitionCount; ++partition) {
-    const size_t begin =
-        (items.size() * size_t(partition)) / size_t(partitionCount);
-    const size_t end =
-        (items.size() * size_t(partition + 1)) / size_t(partitionCount);
-
-    GBufferDrawKind boundKind = GBufferDrawKind::Mesh;
-    bool pipelineBound = false;
-    VkCullModeFlags lastCull = VK_CULL_MODE_BACK_BIT;
-    bool cullValid = false;
-
-    for (size_t i = begin; i < end; ++i) {
-      const GBufferDrawItem &item = items[i];
-      if (!pipelineBound || boundKind != item.kind) {
-        stats.pipelineBinds++;
-        boundKind = item.kind;
-        pipelineBound = true;
-        cullValid = false;
-      }
-
-      if (!cullValid || item.cullMode != lastCull) {
-        stats.dynamicStateChanges++;
-        lastCull = item.cullMode;
-        cullValid = true;
-      }
-    }
-  }
-
-  return stats;
-}
 
 void VulkanRenderer::recordGBufferCommands(uint32_t currentImage) {
   VkCommandBuffer cmd = swapchain.getCommandBuffer(currentImage);
@@ -4943,7 +4800,7 @@ void VulkanRenderer::recordSsaoComputeCommands(VkCommandBuffer cmd,
   const uint32_t ssgiHistoryIndex = ssgiPass.historyIndex(taaFrameCounter);
   ssaoPass.recordCommands(
       cmd, currentImage, descriptorManager.getVPSet(currentImage),
-      descriptorManager.getGBufferSet(ssgiHistoryIndex, currentImage));
+      descriptorManager.getGBufferSet(ssgiHistoryIndex, currentImage), metrics);
 }
 
 void VulkanRenderer::recordPostCommands(VkCommandBuffer cmd,
@@ -5175,8 +5032,8 @@ void VulkanRenderer::collectGBufferDrawItems(
     drawItems.push_back(item);
   }
 
-  // Instanced drawables still become ordinary draw items here. The secondary
-  // command buffer recorder switches to the instanced pipeline for these items.
+  // Instanced groups become draw items too; recordGBufferDraws switches to
+  // the instanced pipeline for them.
   const glm::vec3 camera(sceneUbo.cameraPosition);
   for (const InstancedDrawable &drawable : instancedDrawables) {
     MeshModel *mdl = modelManager.getModel(drawable.modelId);
@@ -5214,12 +5071,10 @@ void VulkanRenderer::collectGBufferDrawItems(
   sortGBufferDrawItemsForState(drawItems);
 }
 
-// Draws items [begin, end) into drawCmd, binding the mesh or instanced
-// pipeline and the cull mode only when they change (the items are sorted for
-// that).
+// Binds the mesh or instanced pipeline and the cull mode only when they change
+// (the items are sorted for that).
 void VulkanRenderer::recordGBufferDraws(VkCommandBuffer drawCmd,
                                         const std::vector<GBufferDrawItem> &items,
-                                        size_t begin, size_t end,
                                         const VkViewport &viewport,
                                         const VkRect2D &scissor,
                                         VkDescriptorSet vpSet,
@@ -5233,9 +5088,9 @@ void VulkanRenderer::recordGBufferDraws(VkCommandBuffer drawCmd,
   VkCullModeFlags lastCull = VK_CULL_MODE_BACK_BIT;
   bool cullValid = false;
 
-  for (size_t i = begin; i < end; ++i) {
-    const GBufferDrawItem &item = items[i];
+  for (const GBufferDrawItem &item : items) {
     if (!pipelineBound || boundKind != item.kind) {
+      metrics.recordPipelineBind();
       if (item.kind == GBufferDrawKind::Mesh) {
         vkCmdBindPipeline(drawCmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
                           pipeline.getGraphicsPipeline());
@@ -5255,6 +5110,7 @@ void VulkanRenderer::recordGBufferDraws(VkCommandBuffer drawCmd,
     }
 
     if (!cullValid || item.cullMode != lastCull) {
+      metrics.recordDynamicStateChange();
       vkCmdSetCullMode(drawCmd, item.cullMode);
       lastCull = item.cullMode;
       cullValid = true;
@@ -5279,67 +5135,6 @@ void VulkanRenderer::recordGBufferDraws(VkCommandBuffer drawCmd,
                        0, sizeof(ModelPushConstants), &item.push);
     vkCmdDrawIndexed(drawCmd, item.indexCount, item.instanceCount, 0, 0, 0);
   }
-}
-
-// The CPU path split across the worker threads: each records a share of the
-// items into its own secondary command buffer, and the primary runs them in
-// one render pass. Off by default; at a few dozen draws it didn't beat one
-// thread.
-void VulkanRenderer::recordGBufferThreaded(
-    VkCommandBuffer cmd, uint32_t currentImage, const VkRenderPassBeginInfo &rpbi,
-    const std::vector<GBufferDrawItem> &items, const VkViewport &viewport,
-    const VkRect2D &scissor, VkDescriptorSet vpSet,
-    VkDescriptorSet bindlessSet) {
-  auto &frameResources = threadedCommandFrames[currentFrame];
-  const uint32_t workerCount = std::min<uint32_t>(
-      threadedCommandWorkerCount, static_cast<uint32_t>(items.size()));
-  const GBufferStateStats stateStats =
-      estimateGBufferStateStats(items, workerCount);
-  metrics.recordPipelineBind(stateStats.pipelineBinds);
-  metrics.recordDynamicStateChange(stateStats.dynamicStateChanges);
-  std::vector<VkCommandBuffer> secondaries(workerCount, VK_NULL_HANDLE);
-
-  for (uint32_t i = 0; i < workerCount; ++i) {
-    ThreadCommandFrameResources &res = frameResources[i];
-    vkResetCommandPool(device.getLogicalDevice(), res.pool, 0);
-    secondaries[i] = res.gBufferSecondary;
-  }
-
-  const VkRenderPass gbufferPass = renderPassManager.getGBufferRenderPass();
-  const VkFramebuffer gbufferFramebuffer = gBufferFramebuffers[currentImage];
-
-  auto recordRange = [&](uint32_t workerIndex) {
-    const size_t begin =
-        (items.size() * size_t(workerIndex)) / size_t(workerCount);
-    const size_t end =
-        (items.size() * size_t(workerIndex + 1)) / size_t(workerCount);
-    VkCommandBuffer secondary = secondaries[workerIndex];
-
-    VkCommandBufferInheritanceInfo inheritance{};
-    inheritance.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_INHERITANCE_INFO;
-    inheritance.renderPass = gbufferPass;
-    inheritance.subpass = 0;
-    inheritance.framebuffer = gbufferFramebuffer;
-
-    VkCommandBufferBeginInfo beginInfo{};
-    beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
-    beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT |
-                      VK_COMMAND_BUFFER_USAGE_RENDER_PASS_CONTINUE_BIT;
-    beginInfo.pInheritanceInfo = &inheritance;
-    if (vkBeginCommandBuffer(secondary, &beginInfo) != VK_SUCCESS)
-      throw std::runtime_error("Failed to begin G-buffer secondary command buffer");
-
-    recordGBufferDraws(secondary, items, begin, end, viewport, scissor, vpSet,
-                       bindlessSet);
-    if (vkEndCommandBuffer(secondary) != VK_SUCCESS)
-      throw std::runtime_error("Failed to end G-buffer secondary command buffer");
-  };
-
-  commandThreadPool->dispatch(workerCount, recordRange);
-
-  vkCmdBeginRenderPass(cmd, &rpbi, VK_SUBPASS_CONTENTS_SECONDARY_COMMAND_BUFFERS);
-  vkCmdExecuteCommands(cmd, workerCount, secondaries.data());
-  vkCmdEndRenderPass(cmd);
 }
 
 void VulkanRenderer::recordGBufferPass(VkCommandBuffer cmd, uint32_t currentImage,
@@ -5378,28 +5173,15 @@ void VulkanRenderer::recordGBufferPass(VkCommandBuffer cmd, uint32_t currentImag
 
   const VkDescriptorSet vpSet = descriptorManager.getVPSet(currentImage);
   const VkDescriptorSet bindlessSet = descriptorManager.getBindlessSet();
-  const bool canRecordThreaded =
-      imguiThreadedGBufferEnabled && commandThreadPool &&
-      threadedCommandWorkerCount > 0 &&
-      currentFrame < static_cast<int>(threadedCommandFrames.size()) &&
-      !threadedCommandFrames[currentFrame].empty() && !drawItems.empty();
 
   if (useGpuDriven) {
     metrics.recordPipelineBind(3);      // cull compute + two G-buffer pipelines
     metrics.recordDynamicStateChange(2); // viewport + scissor
     gpuDrivenGBufferPass.recordIndirectGBuffer(
         cmd, currentImage, rpbi, viewport, scissor, vpSet, bindlessSet);
-  } else if (canRecordThreaded) {
-    recordGBufferThreaded(cmd, currentImage, rpbi, drawItems, viewport,
-                          scissor, vpSet, bindlessSet);
   } else {
-    const GBufferStateStats stateStats =
-        estimateGBufferStateStats(drawItems, 1);
-    metrics.recordPipelineBind(stateStats.pipelineBinds);
-    metrics.recordDynamicStateChange(stateStats.dynamicStateChanges);
     vkCmdBeginRenderPass(cmd, &rpbi, VK_SUBPASS_CONTENTS_INLINE);
-    recordGBufferDraws(cmd, drawItems, 0, drawItems.size(), viewport, scissor,
-                       vpSet, bindlessSet);
+    recordGBufferDraws(cmd, drawItems, viewport, scissor, vpSet, bindlessSet);
     vkCmdEndRenderPass(cmd);
   }
   noteGBufferFinalLayouts(currentImage);
@@ -5576,16 +5358,6 @@ void VulkanRenderer::rebuildProjection() {
   taaHistoryValid = false;
 }
 
-void VulkanRenderer::setFov(float fovDegrees) {
-  imguiCameraFov = fovDegrees;
-  rebuildProjection();
-}
-
-void VulkanRenderer::setDrawDistance(float dist) {
-  imguiDrawDistance = dist;
-  rebuildProjection();
-}
-
 // This frame's ImGui frame: every panel, the gizmo and the prompts, with
 // the renderer's state and callbacks handed over in one context. It runs at
 // the start of the frame, before anything is recorded, so the frame draws
@@ -5643,7 +5415,6 @@ void VulkanRenderer::buildUi() {
       imguiGpuDrivenEnabled,
       imguiHzbCullingEnabled,
       imguiGpuDrivenMinCandidates,
-      imguiThreadedGBufferEnabled,
       autoExpEnabled,
       &availableSceneNames,
       activeSceneIndex,
@@ -5652,7 +5423,6 @@ void VulkanRenderer::buildUi() {
       gpuDrivenGBufferPass.candidateCount(),
       gpuDrivenGBufferPass.meshCount(),
       gpuDrivenGBufferPass.lastFrameUsed(),
-      threadedCommandWorkerCount,
       swapchain.getActivePresentMode(),
       [this] { rebuildProjection(); },
       [this] { shadowPass.updatePointShadowMatrices(sceneUbo); },
@@ -5943,68 +5713,3 @@ void VulkanRenderer::cleanupAsyncFrameCommandBuffers() {
   freeBuffers(device.getComputeCommandPool(), ssaoCommandBuffers);
 }
 
-void VulkanRenderer::createThreadedCommandResources() {
-  cleanupThreadedCommandResources();
-
-  const uint32_t hardwareThreads =
-      std::max(1u, std::thread::hardware_concurrency());
-  // Keep this conservative: command recording benefits from a few workers, but
-  // oversubscribing the CPU can hurt frame pacing more than it helps.
-  threadedCommandWorkerCount =
-      std::min<uint32_t>(4u, std::max(1u, hardwareThreads > 1
-                                              ? hardwareThreads - 1u
-                                              : 1u));
-  commandThreadPool =
-      std::make_unique<CommandThreadPool>(threadedCommandWorkerCount);
-
-  QueueFamilyIndices qi = device.getQueueFamilies();
-  VkDevice dev = device.getLogicalDevice();
-  threadedCommandFrames.assign(MAX_FRAMES_DRAWS, {});
-
-  VkCommandPoolCreateInfo poolInfo{};
-  poolInfo.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
-  poolInfo.flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT |
-                   VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
-  poolInfo.queueFamilyIndex = static_cast<uint32_t>(qi.graphicsFamily);
-
-  for (size_t frame = 0; frame < threadedCommandFrames.size(); ++frame) {
-    threadedCommandFrames[frame].resize(threadedCommandWorkerCount);
-    for (uint32_t worker = 0; worker < threadedCommandWorkerCount; ++worker) {
-      ThreadCommandFrameResources &res = threadedCommandFrames[frame][worker];
-      if (vkCreateCommandPool(dev, &poolInfo, nullptr, &res.pool) != VK_SUCCESS)
-        throw std::runtime_error("Failed to create worker command pool");
-
-      VkCommandBufferAllocateInfo allocInfo{};
-      allocInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
-      allocInfo.commandPool = res.pool;
-      allocInfo.level = VK_COMMAND_BUFFER_LEVEL_SECONDARY;
-      allocInfo.commandBufferCount = 1;
-      if (vkAllocateCommandBuffers(dev, &allocInfo, &res.gBufferSecondary) !=
-          VK_SUCCESS)
-        throw std::runtime_error("Failed to allocate G-buffer secondary command buffer");
-    }
-  }
-
-  spdlog::info("Phase 7.4 threaded command recording: {} worker(s)",
-               threadedCommandWorkerCount);
-}
-
-void VulkanRenderer::cleanupThreadedCommandResources() {
-  commandThreadPool.reset();
-
-  VkDevice dev = device.getLogicalDevice();
-  if (dev != VK_NULL_HANDLE) {
-    for (auto &frameResources : threadedCommandFrames) {
-      for (ThreadCommandFrameResources &res : frameResources) {
-        if (res.pool != VK_NULL_HANDLE) {
-          vkDestroyCommandPool(dev, res.pool, nullptr);
-          res.pool = VK_NULL_HANDLE;
-          res.gBufferSecondary = VK_NULL_HANDLE;
-        }
-      }
-    }
-  }
-
-  threadedCommandFrames.clear();
-  threadedCommandWorkerCount = 0;
-}

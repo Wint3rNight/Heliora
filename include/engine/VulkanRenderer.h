@@ -81,8 +81,6 @@ struct InstancedDrawable {
   float lodNear = 0.0f, lodFar = 0.0f;
 };
 
-class CommandThreadPool;
-
 class VulkanRenderer {
 public:
   VulkanRenderer();
@@ -121,10 +119,11 @@ public:
   // or the file doesn't parse; the Scene tab shows why.
   bool loadSceneAt(int index);
   // The scene loaded last time (Resources/.last_scene, this machine's, not
-  // in git), or -1 if there's none or its file is gone. Captures pass false
-  // to setRememberScene, so they neither open it nor replace it.
+  // in git), or -1 if there's none or its file is gone.
   int lastSceneIndex() const;
-  void setRememberScene(bool on) { rememberScene = on; }
+  // For captures, between init and the first frame: the last scene is neither
+  // opened nor replaced, and the panel layout isn't saved.
+  void leaveNoTrace();
   // Deferred load, safe to call from UI callbacks that run mid-record; the
   // switch happens at the top of the next draw().
   // Asks first when the current scene has unsaved changes.
@@ -217,7 +216,6 @@ public:
     return sceneArea.contains(windowPixel);
   }
 
-  SceneNode &getRootNode();
   void updateCameraView(const glm::mat4 &viewMatrix,
                         const glm::vec3 &cameraPosition);
   // An instanced group of copies of one model; see InstancedDrawable for
@@ -228,8 +226,6 @@ public:
   void notifyResize();
 
   void setImGuiCameraInfo(glm::vec3 pos, float speed);
-  void setFov(float fovDegrees);
-  void setDrawDistance(float dist);
   void setCameraPresetCallback(CameraPresetCallback callback);
   float getCameraSpeed() const { return imguiCameraSpeed; }
   bool imguiWantsMouse() const { return imguiLayer.wantsMouse(); }
@@ -408,9 +404,6 @@ private:
   // Edit mode: a character's node at its entry's place, after an edit.
   void placeCharacter(int index);
   void poseCharacters(float alpha, float frameSeconds);
-  // Where the crosshair lands: the first thing along the camera's view past
-  // the character, or far out along it.
-  glm::vec3 aimPoint(const LiveCharacter &c) const;
   // The camera's shake (a blast's) springing back, shown on the played
   // character's view.
   void shakeView(int index, float seconds);
@@ -960,16 +953,6 @@ private:
   bool imguiGpuDrivenEnabled = true;
   bool imguiHzbCullingEnabled = true;
   int imguiGpuDrivenMinCandidates = 256;
-  bool imguiThreadedGBufferEnabled = false;
-
-  // --- Multi-threaded command recording (Phase 7.4) ---
-  struct ThreadCommandFrameResources {
-    VkCommandPool pool = VK_NULL_HANDLE;
-    VkCommandBuffer gBufferSecondary = VK_NULL_HANDLE;
-  };
-  std::vector<std::vector<ThreadCommandFrameResources>> threadedCommandFrames;
-  std::unique_ptr<CommandThreadPool> commandThreadPool;
-  uint32_t threadedCommandWorkerCount = 0;
 
   // --- Subsystems ---
   VulkanDevice device;
@@ -1063,11 +1046,8 @@ private:
   // sub-pixel normal variance into much higher effective roughness on
   // high-frequency surfaces while leaving low-variance surfaces unchanged.
   float imguiSpecAAThreshold = 1.0f;       // tunable
-  // IBL specular mip floor. This only affects global cubemap specular, not
-  // direct-light highlights. Keeping it moderately high prevents the
-  // environment map's bright texels from reading as rectangular local lights
-  // on glossy indoor floors.
-  float imguiIblRoughnessFloor = 0.65f;    // tunable
+  // Keeps the sky's reflection at least this rough. 0 leaves it to the material.
+  float imguiIblRoughnessFloor = 0.0f;
   bool imguiShadowFrontFaceCull = false;   // off → CULL_NONE in shadow pass.
                                            // Front-face cull silently drops
                                            // any single-sided wall whose only
@@ -1092,12 +1072,9 @@ private:
   // shadowed Sponza interiors. +1 to +2 stops typically matches the warm
   // reference look once the sky-occlusion proxy is also lifted.
   float imguiExposureEV = 0.0f;            // exposure stops, -3..+3
-  // Min-roughness floor applied at the G-buffer write for non-metallic
-  // surfaces only. Sponza glTF's roughness maps bottom out too low — that
-  // produces the wet-floor banner reflection and stone-pillar glitter.
-  // 0 = disabled (use authored roughness); ~0.35–0.5 is the Sponza sweet
-  // spot. Metals (metallic > 0.5) are untouched so trim still reads glossy.
-  float imguiMinSurfaceRoughness = 0.60f;
+  // Keeps everything that isn't metal at least this rough. 0 leaves it to the
+  // material.
+  float imguiMinSurfaceRoughness = 0.0f;
   // Sky-occlusion proxy floor — bottom of the IBL multiplier in shadowed
   // pixels. 0.30 = old conservative ("dead-black interior"), 0.55 = new
   // default ("warm interior"), 1.0 = unbounded (full sky everywhere).
@@ -1139,7 +1116,7 @@ private:
   bool imguiDayNightEnable = false;        // day/night animation
   float imguiDayNightSpeed = 60.0f;        // sim-hours per real-second
   float imguiDayNightHour = 12.0f;         // current sim-hour [0..24)
-  float imguiNormalStrength = 0.55f;       // Sponza normals are over-sharp at 1.0
+  float imguiNormalStrength = 1.0f;        // 1 uses normal maps as authored
   bool imguiUseGeomNormalOnly = false;     // P2 diag: bypass normal-map sampling
   MaterialProbeResult materialProbeResult = {};
   glm::uvec2 materialProbePixel = glm::uvec2(0);
@@ -1169,8 +1146,6 @@ private:
   void createSynchronization();
   void createAsyncFrameCommandBuffers();
   void cleanupAsyncFrameCommandBuffers();
-  void createThreadedCommandResources();
-  void cleanupThreadedCommandResources();
   void registerSwapchainResources();
   // Every image the scene's size decides, and what points at them.
   void createSceneTargets();
@@ -1218,15 +1193,9 @@ private:
                                const glm::vec4 frustumPlanes[6]);
   void recordGBufferDraws(VkCommandBuffer drawCmd,
                           const std::vector<GBufferDrawItem> &items,
-                          size_t begin, size_t end, const VkViewport &viewport,
-                          const VkRect2D &scissor, VkDescriptorSet vpSet,
+                          const VkViewport &viewport, const VkRect2D &scissor,
+                          VkDescriptorSet vpSet,
                           VkDescriptorSet bindlessSet);
-  void recordGBufferThreaded(VkCommandBuffer cmd, uint32_t currentImage,
-                             const VkRenderPassBeginInfo &rpbi,
-                             const std::vector<GBufferDrawItem> &items,
-                             const VkViewport &viewport,
-                             const VkRect2D &scissor, VkDescriptorSet vpSet,
-                             VkDescriptorSet bindlessSet);
   void recordShadowCommands(VkCommandBuffer cmd);
   std::vector<ShadowInstancedCaster> frameInstancedCasters; // kept between frames
   void recordSsaoComputeCommands(VkCommandBuffer cmd, uint32_t currentImage);

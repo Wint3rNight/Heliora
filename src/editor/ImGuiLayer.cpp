@@ -311,6 +311,12 @@ void ImGuiLayer::setLayoutFile(std::string path) {
   ImGui::GetIO().IniFilename = layoutPath.c_str();
 }
 
+void ImGuiLayer::keepLayoutFile() {
+  // ImGui both reads and saves IniFilename, so read it here and take it away.
+  ImGui::LoadIniSettingsFromDisk(layoutPath.c_str());
+  ImGui::GetIO().IniFilename = nullptr;
+}
+
 // Which panels are open, saved in the layout file next to ImGui's own
 // window and dock entries:
 //   [HelioraPanels][Open]
@@ -2289,9 +2295,6 @@ void ImGuiLayer::drawRenderTab(DebugUiContext &ui) {
               ui.gpuDrivenCandidateCount, ui.gpuDrivenMeshCount);
   ImGui::Text("GPU path: %s",
               ui.gpuDrivenLastFrameUsed ? "indirect" : "direct fallback");
-  ImGui::Checkbox("Threaded CPU G-buffer", &ui.threadedGBufferEnabled);
-  ImGui::SameLine();
-  ImGui::Text("%u worker(s)", ui.threadedGBufferWorkers);
   if (ImGui::Checkbox("Uncapped present", &ui.preferMailboxPresent) &&
       ui.onPresentModeChanged) {
     ui.onPresentModeChanged(ui.preferMailboxPresent);
@@ -3237,6 +3240,8 @@ void ImGuiLayer::drawPerformanceTab(DebugUiContext &ui) {
   ImGui::Text("ImGui: %.2f | Skinning: %.3f ms",
               ui.metrics.getPassGpuTimeMs(PerformanceMetrics::GpuPass::ImGui),
               ui.metrics.getPassGpuTimeMs(PerformanceMetrics::GpuPass::Skinning));
+  ImGui::Text("SSAO: %.2f ms (next to the rest, not in the total)",
+              ui.metrics.getPassGpuTimeMs(PerformanceMetrics::GpuPass::Ssao));
   ImGui::Text("GPU total: %.2f | avg %.2f ms",
               ui.metrics.getLastGpuTimeMs(), ui.metrics.getAverageGpuTimeMs());
   ImGui::Text("CPU wait/acq/pres: %.2f | %.2f | %.2f ms",
@@ -3286,7 +3291,15 @@ void ImGuiLayer::buildFrame(DebugUiContext &ui) {
   if (!initialized)
     return;
   ImGui_ImplVulkan_NewFrame();
-  ImGui_ImplGlfw_NewFrame();
+  // ImGui's GLFW backend asks the window system about every monitor and the
+  // cursor, 0.4 ms a frame. Nothing is drawn while the panels are hidden, so
+  // skip it then, except in the first hidden frame: that one sets the window
+  // size and puts the mouse cursor back to an arrow.
+  if (visible || !hiddenFrameDone)
+    ImGui_ImplGlfw_NewFrame();
+  else
+    ImGui::GetIO().DeltaTime = 1.0f / 60.0f;
+  hiddenFrameDone = !visible;
   // While the game or the fly camera has the mouse (the cursor hidden and
   // locked), the panels get none of it. GLFW keeps reporting a virtual
   // cursor that drifts with every turn of the camera, and the backend

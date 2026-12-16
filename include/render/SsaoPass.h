@@ -7,6 +7,8 @@
 #include <vector>
 #include <vulkan/vulkan.h>
 
+class PerformanceMetrics;
+
 class SsaoPass {
 public:
   void create(VulkanDevice &device, VkExtent2D extent, size_t swapCount,
@@ -15,7 +17,8 @@ public:
   void cleanup();
 
   void recordCommands(VkCommandBuffer cmd, uint32_t currentImage,
-                      VkDescriptorSet vpSet, VkDescriptorSet gBufferSet);
+                      VkDescriptorSet vpSet, VkDescriptorSet gBufferSet,
+                      PerformanceMetrics &metrics);
 
   std::vector<VkImageView> views() const;
   VkSampler sampler() const { return resultSampler; }

@@ -41,7 +41,6 @@ public:
 
   const Material &getMaterial() const;
 
-  int getVertexCount() const;
   VkBuffer getVertexBuffer() const;
   const std::vector<Vertex> &getCpuVertices() const { return cpuVertices; }
 

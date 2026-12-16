@@ -64,11 +64,6 @@ glm::vec2 InputManager::getMousePosition() const {
   return {static_cast<float>(x), static_cast<float>(y)};
 }
 
-void InputManager::resetMouseDelta() {
-  deltaX = 0.0f;
-  deltaY = 0.0f;
-}
-
 bool InputManager::isMouseButtonPressed(int button) const {
   return glfwGetMouseButton(window, button) == GLFW_PRESS;
 }

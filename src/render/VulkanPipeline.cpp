@@ -243,8 +243,8 @@ void VulkanPipeline::createPipelines(VkDevice device, VkRenderPass gBufferPass,
     vkDestroyShaderModule(device, iVertMod, nullptr);
   }
 
-  // 2. SHADOW PIPELINE  (shadow.vert + shadow.frag, depth-only with alpha
-  // test). The fragment stage discards sub-threshold alpha so Sponza foliage
+  // 2. SHADOW PIPELINES  (depth only, one for cutouts and one for solid
+  // casters). For cutouts shadow.vert + shadow.frag, with an alpha test. The fragment stage discards sub-threshold alpha so Sponza foliage
   // casts leaf-shaped shadows instead of solid quad blocks. UV is read from
   // the vertex stream; the material's albedo sampler set (set=1) is bound
   // before each draw, reusing the existing material descriptor.
@@ -327,6 +327,12 @@ void VulkanPipeline::createPipelines(VkDevice device, VkRenderPass gBufferPass,
   if (vkCreateGraphicsPipelines(device, pipelineCache, 1, &shadowPCI, nullptr,
                                 &shadowPipeline) != VK_SUCCESS)
     throw std::runtime_error("Failed to create shadow pipeline");
+  // Solid casters need no fragment shader at all: the GPU writes their depth
+  // directly and can throw hidden pixels away early.
+  shadowPCI.stageCount = 1;
+  if (vkCreateGraphicsPipelines(device, pipelineCache, 1, &shadowPCI, nullptr,
+                                &shadowSolidPipeline) != VK_SUCCESS)
+    throw std::runtime_error("Failed to create the solid shadow pipeline");
 
   // The same for instanced groups (shadow_instanced.vert): each copy's
   // transform comes from binding 1, per instance, like the G-buffer's
@@ -351,6 +357,10 @@ void VulkanPipeline::createPipelines(VkDevice device, VkRenderPass gBufferPass,
     VkGraphicsPipelineCreateInfo instPCI = shadowPCI;
     instPCI.pStages = instStages;
     instPCI.pVertexInputState = &instVI;
+    if (vkCreateGraphicsPipelines(device, pipelineCache, 1, &instPCI, nullptr,
+                                  &shadowInstancedSolidPipeline) != VK_SUCCESS)
+      throw std::runtime_error("Failed to create the solid instanced shadow pipeline");
+    instPCI.stageCount = 2;
     if (vkCreateGraphicsPipelines(device, pipelineCache, 1, &instPCI, nullptr,
                                   &shadowInstancedPipeline) != VK_SUCCESS)
       throw std::runtime_error("Failed to create the instanced shadow pipeline");
@@ -685,6 +695,8 @@ void VulkanPipeline::cleanup(VkDevice device) {
   vkDestroyPipeline(device, litPipeline, nullptr);
   vkDestroyPipelineLayout(device, litPipelineLayout, nullptr);
   vkDestroyPipeline(device, shadowPipeline, nullptr);
+  vkDestroyPipeline(device, shadowSolidPipeline, nullptr);
+  vkDestroyPipeline(device, shadowInstancedSolidPipeline, nullptr);
   vkDestroyPipeline(device, shadowInstancedPipeline, nullptr);
   vkDestroyPipelineLayout(device, shadowPipelineLayout, nullptr);
   vkDestroyPipeline(device, instancedPipeline, nullptr);

@@ -37,6 +37,17 @@ struct PhysicsMeshPart {
 
 struct PhysicsMeshParts {
   std::vector<PhysicsMeshPart> parts;
+
+  PhysicsMeshParts() = default;
+  // A copy could change its parts and still have the old shapes.
+  PhysicsMeshParts(const PhysicsMeshParts &) = delete;
+  PhysicsMeshParts &operator=(const PhysicsMeshParts &) = delete;
+
+  // The Jolt shapes a PhysicsWorld built from the parts, filled on first use.
+  // They're kept here and not in the world, so the next world (Stop makes a
+  // new one) doesn't build them again. Don't change parts after that.
+  struct BuiltShapes;
+  mutable std::shared_ptr<BuiltShapes> built;
 };
 
 struct PhysicsBodyDesc {

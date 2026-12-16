@@ -122,14 +122,8 @@ void main() {
     roughness = sqrt(clamp(alphaRoughness + normalRoughnessBoost,
                            0.04 * 0.04, 1.0));
 
-    float materialCloth = ((push.texIdx1.y & 1u) != 0u) ? 1.0 : 0.0;
-    float saturation = max(max(albedo.r, albedo.g), albedo.b) -
-                       min(min(albedo.r, albedo.g), albedo.b);
-    float nonMetal = 1.0 - smoothstep(0.10, 0.20, metallic);
-    float roughBand = smoothstep(0.30, 0.55, roughness);
-    float chromaFactor = smoothstep(0.15, 0.40, saturation);
-    float clothFactor = max(materialCloth, nonMetal * roughBand * chromaFactor);
-    float clothSuppression = clothFactor * nonMetal;
+    float clothFactor = ((push.texIdx1.y & 1u) != 0u) ? 1.0 : 0.0;
+    float clothSuppression = clothFactor * (1.0 - smoothstep(0.10, 0.20, metallic));
     roughness = mix(roughness, max(roughness, 0.90), clothSuppression);
 
     vec3 V = normalize(scene.cameraPosition.xyz - fragWorldPos);

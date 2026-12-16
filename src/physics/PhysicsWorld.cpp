@@ -484,6 +484,11 @@ PhysicsPose blendPoses(const PhysicsPose &from, const PhysicsPose &to,
           glm::normalize(glm::lerp(from.rotation, target, alpha))};
 }
 
+struct PhysicsMeshParts::BuiltShapes {
+  JPH::ShapeRefC hulls;
+  JPH::ShapeRefC triangles;
+};
+
 struct PhysicsWorld::Impl {
   // Destroyed bottom up: the physics system first, the Jolt runtime last.
   JoltRuntimeUser runtime;
@@ -524,14 +529,6 @@ struct PhysicsWorld::Impl {
   // three sizes.
   std::map<std::tuple<PhysicsShape, float, float, float>, JPH::ShapeRefC>
       shapes;
-  // Shapes built from a model's parts, keyed by the parts and the kind. The
-  // entry holds the parts too, so their address can't be reused by others.
-  struct PartsShape {
-    std::shared_ptr<const PhysicsMeshParts> parts;
-    JPH::ShapeRefC shape;
-  };
-  std::map<std::pair<const PhysicsMeshParts *, PhysicsShape>, PartsShape>
-      partsShapes;
 
   uint32_t droppedContactSteps = 0;
   uint32_t loggedErrors = 0; // EPhysicsUpdateError bits already logged
@@ -586,16 +583,17 @@ struct PhysicsWorld::Impl {
                      "using hulls");
         kind = PhysicsShape::Hulls;
       }
-      PartsShape &entry = partsShapes[{desc.parts.get(), kind}];
-      if (entry.shape == nullptr) {
-        entry.parts = desc.parts;
-        entry.shape = kind == PhysicsShape::Hulls
-                          ? makeHulls(*desc.parts)
-                          : makeTriangleMesh(*desc.parts);
-      }
+      if (!desc.parts->built)
+        desc.parts->built = std::make_shared<PhysicsMeshParts::BuiltShapes>();
+      JPH::ShapeRefC &shape = kind == PhysicsShape::Hulls
+                                  ? desc.parts->built->hulls
+                                  : desc.parts->built->triangles;
+      if (shape == nullptr)
+        shape = kind == PhysicsShape::Hulls ? makeHulls(*desc.parts)
+                                            : makeTriangleMesh(*desc.parts);
       if (desc.scale == glm::vec3(1.0f))
-        return entry.shape;
-      return new JPH::ScaledShape(entry.shape, toJolt(desc.scale));
+        return shape;
+      return new JPH::ScaledShape(shape, toJolt(desc.scale));
     }
     if (fromParts)
       spdlog::warn("[physics] a hull or mesh body without parts, using a box");

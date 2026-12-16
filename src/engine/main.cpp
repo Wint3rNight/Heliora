@@ -385,7 +385,7 @@ int main(int argc, char **argv) {
            (dot == std::string::npos ? "" : path.substr(dot));
   };
   if (capturePath) {
-    vulkanRenderer.setRememberScene(false); // a capture's scene isn't the user's
+    vulkanRenderer.leaveNoTrace(); // a capture's scene and panels aren't the user's
     if (!std::getenv("HELIORA_CAPTURE_PLAY"))
       vulkanRenderer.togglePlayMode();
     if (!std::getenv("HELIORA_CAPTURE_UI"))

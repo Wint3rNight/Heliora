@@ -1,4 +1,5 @@
 #include "SsaoPass.h"
+#include "PerformanceMetrics.h"
 
 #include "RenderResources.h"
 #include "VulkanDebug.h"
@@ -250,7 +251,8 @@ void SsaoPass::cleanup() {
 
 void SsaoPass::recordCommands(VkCommandBuffer cmd, uint32_t currentImage,
                               VkDescriptorSet vpSet,
-                              VkDescriptorSet gBufferSet) {
+                              VkDescriptorSet gBufferSet,
+                              PerformanceMetrics &metrics) {
   vkResetCommandBuffer(cmd, 0);
 
   VkCommandBufferBeginInfo beginInfo{};
@@ -258,9 +260,13 @@ void SsaoPass::recordCommands(VkCommandBuffer cmd, uint32_t currentImage,
   beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
   if (vkBeginCommandBuffer(cmd, &beginInfo) != VK_SUCCESS)
     throw std::runtime_error("Failed to begin SSAO compute command buffer");
+  // Both timestamps are written even with nothing to do: a missing one would
+  // hold back every pass's timing for the frame.
+  metrics.beginPassTimestamp(cmd, PerformanceMetrics::GpuPass::Ssao);
 
   if (currentImage >= images.size() || currentImage >= outputSets.size() ||
       pipeline == VK_NULL_HANDLE) {
+    metrics.endPassTimestamp(cmd, PerformanceMetrics::GpuPass::Ssao);
     if (vkEndCommandBuffer(cmd) != VK_SUCCESS)
       throw std::runtime_error("Failed to end SSAO compute command buffer");
     return;
@@ -297,6 +303,7 @@ void SsaoPass::recordCommands(VkCommandBuffer cmd, uint32_t currentImage,
   toSampled.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
   recordImageBarrier2(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                       VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, toSampled);
+  metrics.endPassTimestamp(cmd, PerformanceMetrics::GpuPass::Ssao);
 
   if (vkEndCommandBuffer(cmd) != VK_SUCCESS)
     throw std::runtime_error("Failed to end SSAO compute command buffer");

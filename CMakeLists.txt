@@ -252,6 +252,7 @@ add_executable(heliora_tests
         tests/PhysicsGrabTests.cpp
         tests/OutlinerTests.cpp
         tests/EditorSelectionTests.cpp
+        tests/BrdfLutTests.cpp
         tests/EffectGeometryTests.cpp
         tests/ParticlesTests.cpp
         tests/InertializeTests.cpp

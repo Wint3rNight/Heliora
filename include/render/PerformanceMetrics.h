@@ -27,9 +27,10 @@ public:
     AutoExposure = 6,
     Composite = 7,
     ImGui = 8,
-    Skinning = 9 // the character bent once a frame, before the G-buffer
+    Skinning = 9, // the character bent once a frame, before the G-buffer
+    Ssao = 10     // on the compute queue, next to the shadows
   };
-  static constexpr int NUM_GPU_PASSES = 10;
+  static constexpr int NUM_GPU_PASSES = 11;
 
   enum class CpuPhase {
     WaitFence = 0,
@@ -48,7 +49,8 @@ public:
 
   // Lifecycle
   void init(VkDevice device, VkPhysicalDevice physicalDevice,
-            uint32_t graphicsQueueFamilyIndex, uint32_t queryFrameCount = 1);
+            uint32_t graphicsQueueFamilyIndex, uint32_t computeQueueFamilyIndex,
+            uint32_t queryFrameCount = 1);
   void cleanup(VkDevice device);
 
   // Per-frame API
@@ -72,8 +74,6 @@ public:
   // Queries
   double getAverageFrameTimeMs() const;
   double getLastFrameTimeMs() const { return lastFrameTimeMs; }
-  double getMinFrameTimeMs() const;
-  double getMaxFrameTimeMs() const;
   double getAverageFps() const;
   uint32_t getLastDrawCallCount() const;
   uint32_t getLastTriangleCount() const;
@@ -82,7 +82,9 @@ public:
   uint32_t getLastDynamicStateChangeCount() const {
     return lastDynamicStateChanges;
   }
-  double getLastGpuTimeMs() const; // total GPU time (sum of all passes)
+  // The graphics queue's passes added up. SSAO runs at the same time as them,
+  // on the compute queue, so it isn't in the sum.
+  double getLastGpuTimeMs() const;
   double getAverageGpuTimeMs() const;
   double getPassGpuTimeMs(GpuPass pass) const;
   double getAveragePassGpuTimeMs(GpuPass pass) const;

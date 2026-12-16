@@ -5,6 +5,7 @@
 
 void PerformanceMetrics::init(VkDevice device, VkPhysicalDevice physicalDevice,
                               uint32_t graphicsQueueFamilyIndex,
+                              uint32_t computeQueueFamilyIndex,
                               uint32_t queryFrameCount) {
   frameTimeHistory.resize(HISTORY_SIZE, 0.0);
   gpuQueryFrameCount = std::max(1u, queryFrameCount);
@@ -22,10 +23,13 @@ void PerformanceMetrics::init(VkDevice device, VkPhysicalDevice physicalDevice,
   vkGetPhysicalDeviceQueueFamilyProperties(physicalDevice, &queueFamilyCount,
                                            queueFamilies.data());
 
-  if (graphicsQueueFamilyIndex < queueFamilyCount &&
-      queueFamilies[graphicsQueueFamilyIndex].timestampValidBits > 0) {
-    gpuTimingAvailable = true;
-  }
+  // Both queues write into the one pool, so both must be able to.
+  const auto hasTimestamps = [&](uint32_t family) {
+    return family < queueFamilyCount &&
+           queueFamilies[family].timestampValidBits > 0;
+  };
+  gpuTimingAvailable = hasTimestamps(graphicsQueueFamilyIndex) &&
+                       hasTimestamps(computeQueueFamilyIndex);
 
   if (!gpuTimingAvailable) {
     spdlog::warn("GPU timestamp queries not supported on this queue family");
@@ -188,7 +192,7 @@ void PerformanceMetrics::endFrame() {
                  "submits={} binds={} dynState={} "
                  "shadow={:.2f} ptShadow={:.2f} gbuf={:.2f} ssgi={:.2f} "
                  "lit={:.2f} bloom={:.2f} autoExp={:.2f} comp={:.2f} "
-                 "imgui={:.2f} skin={:.3f}",
+                 "imgui={:.2f} skin={:.3f} ssao={:.2f}",
                  totalFrames, getAverageFrameTimeMs(), getAverageFps(),
                  lastDrawCalls, lastTriangles / 1000, lastQueueSubmits,
                  lastPipelineBinds, lastDynamicStateChanges,
@@ -201,7 +205,8 @@ void PerformanceMetrics::endFrame() {
                  lastPassGpuMs[(int)GpuPass::AutoExposure],
                  lastPassGpuMs[(int)GpuPass::Composite],
                  lastPassGpuMs[(int)GpuPass::ImGui],
-                 lastPassGpuMs[(int)GpuPass::Skinning]);
+                 lastPassGpuMs[(int)GpuPass::Skinning],
+                 lastPassGpuMs[(int)GpuPass::Ssao]);
 
     double cpuMs[NUM_CPU_PHASES] = {};
     for (int p = 0; p < NUM_CPU_PHASES; p++) {
@@ -231,9 +236,6 @@ double PerformanceMetrics::getAverageFrameTimeMs() const {
   return rollingSum / static_cast<double>(count);
 }
 
-double PerformanceMetrics::getMinFrameTimeMs() const { return minFrameTime; }
-double PerformanceMetrics::getMaxFrameTimeMs() const { return maxFrameTime; }
-
 double PerformanceMetrics::getAverageFps() const {
   double avg = getAverageFrameTimeMs();
   return (avg > 0.0) ? 1000.0 / avg : 0.0;
@@ -249,7 +251,8 @@ uint32_t PerformanceMetrics::getLastTriangleCount() const {
 double PerformanceMetrics::getLastGpuTimeMs() const {
   double total = 0.0;
   for (int p = 0; p < NUM_GPU_PASSES; p++)
-    total += lastPassGpuMs[p];
+    if (p != static_cast<int>(GpuPass::Ssao))
+      total += lastPassGpuMs[p];
   return total;
 }
 
@@ -258,7 +261,8 @@ double PerformanceMetrics::getAverageGpuTimeMs() const {
     return 0.0;
   double total = 0.0;
   for (int p = 0; p < NUM_GPU_PASSES; p++)
-    total += totalPassGpuMs[p];
+    if (p != static_cast<int>(GpuPass::Ssao))
+      total += totalPassGpuMs[p];
   return total / static_cast<double>(gpuTimingFrames);
 }
 
@@ -400,6 +404,9 @@ void PerformanceMetrics::printReport(VmaAllocator allocator) const {
                  getAveragePassGpuTimeMs(GpuPass::ImGui));
     spdlog::info("║    Total GPU:       {:>7.3f} / {:>7.3f} ms  ║",
                  getLastGpuTimeMs(), getAverageGpuTimeMs());
+    spdlog::info("║    SSAO (async):    {:>7.3f} / {:>7.3f} ms  ║",
+                 lastPassGpuMs[(int)GpuPass::Ssao],
+                 getAveragePassGpuTimeMs(GpuPass::Ssao));
   } else {
     spdlog::info("║  GPU Timing:          {:>20}  ║", "N/A");
   }

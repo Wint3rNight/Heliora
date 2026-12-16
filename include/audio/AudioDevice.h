@@ -22,7 +22,6 @@ public:
   AudioDevice(const AudioDevice &) = delete;
   AudioDevice &operator=(const AudioDevice &) = delete;
 
-  int sampleRate() const;
   // A clip from a file, decoded once and kept: one channel for sounds in the
   // world, two for the rest. nullptr if it can't be read (logged once).
   const SoundClip *load(const std::string &path, bool inWorld = true);

@@ -22,7 +22,6 @@ public:
   void setAnimation(const NodeAnimation &animation);
   // Position and rotation from physics. Scale stays the scene's.
   void setPose(glm::vec3 position, glm::quat rotation);
-  glm::mat4 getLocalTransform() const;
   glm::mat4 getGlobalTransform() const;
   // Cached transpose(inverse(globalTransform)), recomputed in update()
   // when the node or its parent changed.

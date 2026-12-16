@@ -191,10 +191,6 @@ int SkinningPass::addCopy(int mesh) {
   return static_cast<int>(copies.size()) - 1;
 }
 
-size_t SkinningPass::vertexCount(int copy) const {
-  return hasCopy(copy) ? meshes[copies[copy].mesh].vertexCount : 0;
-}
-
 void SkinningPass::updateMatrices(int copy, int frame,
                                   const std::vector<glm::mat4> &skinning) {
   if (!hasCopy(copy))

@@ -62,15 +62,6 @@ void Camera::ProcessMouseMovement(float xoffset, float yoffset,
   updateCameraVectors();
 }
 
-// processes input received from a mouse scroll-wheel event.
-void Camera::ProcessMouseScroll(float yoffset) {
-  Zoom -= (float)yoffset;
-  if (Zoom < 1.0f)
-    Zoom = 1.0f;
-  if (Zoom > 45.0f)
-    Zoom = 45.0f;
-}
-
 void Camera::SetPose(const glm::vec3 &position, float yaw, float pitch) {
   Position = position;
   Yaw = yaw;

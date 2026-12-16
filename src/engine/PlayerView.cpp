@@ -1,5 +1,5 @@
-// VulkanRenderer's view of the played character: where the crosshair lands,
-// the camera's shake from a blast, and the movement recorder.
+// VulkanRenderer's view of the played character: the camera's shake from a
+// blast, and the movement recorder.
 
 #include "VulkanRenderer.h"
 
@@ -10,20 +10,6 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
-
-glm::vec3 VulkanRenderer::aimPoint(const LiveCharacter &c) const {
-  constexpr float kFar = 300.0f; // m
-  if (!playerController || !physics)
-    return glm::vec3(0.0f);
-  const ThirdPersonCamera &view = playerController->camera();
-  const glm::vec3 from = view.position();
-  const glm::vec3 dir = glm::normalize(cameraForward(view.yaw() - c.viewKick.x, view.pitch() - c.viewKick.y));
-  const glm::vec3 body = c.body >= 0 && roster ? roster->body(c.body).position() : from;
-  const float start = std::max(0.0f, glm::dot(body - from, dir));
-  if (const std::optional<PhysicsRayHit> hit = physics->castRay(from + dir * start, dir, kFar - start))
-    return from + dir * (start + hit->distance);
-  return from + dir * kFar;
-}
 
 void VulkanRenderer::shakeView(int index, float seconds) {
   LiveCharacter &c = characters[index];

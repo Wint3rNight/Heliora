@@ -91,7 +91,6 @@ void Mesh::generateLods(VkQueue transferQueue,
 }
 
 const Material &Mesh::getMaterial() const { return material; }
-int Mesh::getVertexCount() const { return vertexCount; }
 VkBuffer Mesh::getVertexBuffer() const { return vertexBuffer.get(); }
 
 int Mesh::getIndexCount(int lod) const {

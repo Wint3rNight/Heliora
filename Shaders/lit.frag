@@ -366,7 +366,7 @@ vec3 cookTorrance(vec3 albedo, vec3 N, vec3 V, vec3 L, vec3 F0,
     // Cloth path: the GGX dielectric specular gives banners a "satin"
     // look they shouldn't have. Attenuate it and add a Charlie sheen
     // lobe that peaks at grazing — characteristic fabric appearance.
-    // clothFactor in [0..1] from a G-buffer heuristic (computed in main).
+    // clothFactor is the material's cloth flag, 0 or 1.
     if (clothFactor > 0.001) {
         specular *= mix(1.0, 0.12, clothFactor);
         float Dc   = D_Charlie(NoH, roughness);
@@ -507,48 +507,18 @@ void main() {
     // and IBL pick from this value.
     roughness = perceptualRoughnessAA;
 
-    // IBL-only roughness floor (qualityToggles.x). Screen-space dFdx(N)
-    // under-reports variance when fine normal-map detail compresses into a
-    // few screen pixels at oblique angles — curtains keep sparkling off-sun
-    // even though AA "fired". A flat minimum on IBL mip selection escapes
-    // that case without touching direct-light specular on smooth surfaces.
+    // The sky's reflection can be kept rougher than the surface
+    // (qualityToggles.x, 0 leaves it alone).
     float roughnessForIBL = max(perceptualRoughnessAA, scene.qualityToggles.x);
 
-    // Cloth factor: (1) per-material flag baked into gBuffer2.g by the
-    // G-buffer pass (1.0 = flagged cloth, 0.0 = anything else), (2) a
-    // chroma-aware fallback heuristic for models with no usable name signal
-    // (Sponza's glTF has unnamed materials and GUID texture filenames, so
-    // the C++ classifier hits nothing). The two combine via max().
-    //
-    // Heuristic: saturated (= dyed) + non-metal + moderate-or-higher
-    // roughness. Stone in Sponza is desaturated gray/tan, so it stays out
-    // of the cloth path even at the same roughness as the banners; the
-    // red/blue/green curtains land in [0.6..1.0] cloth factor.
-    float materialCloth = clamp(g2.g, 0.0, 1.0);
-
-    float saturation   = max(max(albedo.r, albedo.g), albedo.b) -
-                         min(min(albedo.r, albedo.g), albedo.b);
-    float nonMetal     = 1.0 - smoothstep(0.10, 0.20, metallic);
-    float roughBand    = smoothstep(0.30, 0.55, roughness);
-    float chromaFactor = smoothstep(0.15, 0.40, saturation);
-    float heuristic    = nonMetal * roughBand * chromaFactor;
-
-    float clothFactor  = max(materialCloth, heuristic);
-    float clothSuppression = clothFactor * nonMetal;
+    // Cloth, as the material says (the G-buffer carries its flag). Fabric is
+    // rough and reflects less than other non-metals.
+    float clothFactor      = clamp(g2.g, 0.0, 1.0);
+    float clothSuppression = clothFactor * (1.0 - smoothstep(0.10, 0.20, metallic));
     roughness = mix(roughness, max(roughness, 0.88), clothSuppression);
     roughnessForIBL = mix(roughnessForIBL, max(roughnessForIBL, 0.92),
                           clothSuppression);
     F0 = mix(F0, vec3(0.018), clothSuppression);
-
-    // Global cubemap specular is not locally visible. On rough dielectrics
-    // such as Sponza stone/cloth it reads as hard rectangular env-map shapes,
-    // even in real sun. Keep metals and genuinely glossy materials, but route
-    // rough non-metals through diffuse IBL/SSGI/direct specular only until a
-    // proper local reflection-probe/specular-occlusion system exists.
-    float roughDielectricIbl = nonMetal * smoothstep(0.30, 0.45, roughnessForIBL);
-    float roughDielectricDirect =
-        nonMetal * smoothstep(0.50, 0.78, roughness) * (1.0 - clothSuppression);
-    F0 = mix(F0, vec3(0.025), 0.65 * roughDielectricDirect);
 
     // SSAO is produced by a Phase 7.5 async compute pass that runs after the
     // G-buffer submit and overlaps with shadow-map rendering on graphics.
@@ -616,19 +586,16 @@ void main() {
     // gets sharpened by CAS — visible as the chunky shimmering pattern
     // on banner ornaments. 2.0 caps a bright-sky reflection at one
     // perceived stop above mid-grey under typical auto-exposure.
-    vec3 specularIBL = vec3(0.0);
-    if (roughDielectricIbl < 0.999) {
-        vec3 prefilteredEnv =
-            min(textureLod(prefilteredEnvMap, R, prefilteredLod).rgb, vec3(2.0));
-        vec2 brdf = texture(brdfLUT,
-                            vec2(max(dot(worldN, V), 0.0), roughnessForIBL)).rg;
-        specularIBL = prefilteredEnv * (kS_ibl * brdf.x + brdf.y);
-        // Cloth attenuation on IBL specular too — fabric shouldn't reflect the
-        // sky as sharply as polished surfaces. Mirrors the direct-light cloth
-        // attenuation in cookTorrance.
-        specularIBL *= mix(1.0, 0.35, clothFactor);
-        specularIBL *= (1.0 - roughDielectricIbl);
-    }
+    vec3 prefilteredEnv =
+        min(textureLod(prefilteredEnvMap, R, prefilteredLod).rgb, vec3(2.0));
+    // Leaves and normal maps can turn the normal away from the camera; abs()
+    // mirrors it back, where clamping would read the table's brightest edge.
+    vec2 brdf = textureLod(brdfLUT, vec2(abs(dot(worldN, V)), roughnessForIBL),
+                           0.0).rg;
+    // The table already has the Fresnel effect in it, so this takes the plain F0.
+    vec3 specularIBL = prefilteredEnv * (F0 * brdf.x + brdf.y);
+    // Fabric reflects the sky less than a polished surface, as it does the sun.
+    specularIBL *= mix(1.0, 0.35, clothFactor);
 
     // Note: SSR is applied in a separate composite pass that samples this lit
     // image; here we keep IBL specular only.

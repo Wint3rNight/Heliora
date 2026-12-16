@@ -77,11 +77,6 @@ full engine rewrite.
   correctness allows it.
 - Keep A/B switches for costly command-recording strategies until captures prove
   the faster path.
-- RenderDoc confirms the threaded CPU G-buffer path records secondary command
-  buffers in parallel. Keep the toggle until CPU timing proves it is faster than
-  single-threaded primary recording for the target scene.
-- Threaded CPU G-buffer recording is opt-in by default. The captured 37-draw
-  Sponza view proved correctness, not a performance win.
 - GPU-driven G-buffer should report its cull compute pipeline plus the two
   indirect graphics pipeline binds so overlay stats remain comparable with the
   CPU path.

@@ -4,6 +4,10 @@ A modular Vulkan renderer focused on the rendering architecture itself: deferred
 
 ## What It Renders
 
+![The Bistro street before and after the reflection fix](docs/images/bistro-reflections.jpg)
+
+*The Bistro before and after a reflection fix. The shader had been reading the BRDF lookup table upside down, and a minimum roughness had been hiding it. With both gone, the iron post catches the light, and at night the café window mirrors a street lamp.*
+
 Scenes are data-driven: `.scene` files in `Resources/Scenes/` declare the environment HDRI, camera, model placement, instanced rings, and per-object animation (spin / orbit / bob), and can be switched at runtime from the ImGui panel without restarting. The game opens whichever scene was open last (kept in `Resources/.last_scene`, not in git); a scene path or index on the command line overrides it. The default scene is a physics sandbox (Jolt rigid bodies) built from shapes generated in code (boxes, spheres, capsules, a ground plane), with no model files. `01_climb.scene` is a rage-game climb for the character: a heap of floating junk about 53 m up to a gold platform, in five zones with two or three ways through each, crossing back and forth over each other so a fall lands on whatever is below. Every jump on the routes was run in the physics with the character's `rage` tuning, and most from the second zone up only work pressed in the last 0.4 m before the edge. `02_yard.scene` is for breaking things: a concrete wall, a wooden fence (breakable boards), a hut whose roof rests on its walls, a tower of three blocks, a bridge on two pillars, and crates. `03_bistro.scene` and `04_bistro_night.scene` are the renderer's test scenes: the Amazon Lumberyard Bistro (NVIDIA ORCA, CC BY 4.0), a Paris street corner with a café, walkable, by day and at night with moonlight, fog and four street lamps (`[light]`: up to four point lights, the first with a shadow). The model is too big for git: `next.md` and `Resources/Models/CREDITS.md` say where to get it, and `tools/dds_to_png.py` turns its DDS textures into PNGs the engine reads. Scenes can have generated ground (`[terrain]`: rolling hills rising to ridges, pads and tracks, drawn in 64 m tiles that blend four scanned layers by height, and given to Jolt as one height field), pines scattered on it (`[forest]`), and plants in patches (`[foliage]`, any Megascans plant folder, every variant, drawn instanced near the camera with their own LODs and shadows). A breakable box can wear scanned textures (`texture =` a folder of maps, Megascans' or Poly Haven's, at the size its scan covers; the broken pieces wear it too), and Megascans scans load straight from their folders (`path = Resources/Models/Megascans/<asset>`, `#B` for another variant). `on_ground = true` stands a model on the generated ground. A scene can also set its fog's `color`, a `sky_brightness` (a moonlit sky is photographed as bright as day) and a `draw_distance`, and its `environment` HDRI now really switches the sky and its lighting. Two stress scenes drop 1,000 and 5,000 boxes to measure physics and draw cost. A fly camera and the ImGui overlay handle runtime tuning.
 
 At a high level, one frame looks like this:
@@ -16,7 +20,7 @@ flowchart TD
         H["HDRI .hdr file"] --> SKY["Equirect → cubemap"]
         SKY --> IRR["Compute: irradiance map"]
         SKY --> PRE["Compute: prefiltered env map\n(5 mips)"]
-        LUT["BRDF LUT (pre-baked)"]
+        LUT["CPU: BRDF lookup table"]
     end
 
     subgraph SCENE ["Scene Setup (Resources/Scenes/*.scene)"]
@@ -74,7 +78,7 @@ Cross-submit edges are timeline-semaphore waits: the async-compute SSAO submit d
 - Image-based lighting from an HDRI skybox:
   - irradiance cubemap for diffuse ambient,
   - prefiltered environment cubemap for specular IBL,
-  - BRDF LUT for the split-sum approximation.
+  - BRDF lookup table for the split-sum approximation, computed at startup with the same visibility term as the lighting shader.
 - GPU compute shaders for IBL precomputation.
 - Cascaded shadow maps for directional light shadows.
 - Omnidirectional point light shadows through a depth cubemap.
@@ -347,7 +351,7 @@ Still on the roadmap:
 
 - Screenshot/video capture for portfolio output
 - Hot shader reload
-- Multi-threaded command buffer recording (opt-in path exists for the CPU G-buffer)
+- Multi-threaded command buffer recording
 - Volumetric lighting
 - Optional hardware ray-traced shadows/reflections or VXGI
 
@@ -356,6 +360,7 @@ Still on the roadmap:
 This repository includes third-party assets and libraries for testing the renderer:
 
 - The Kloppenheim 02 HDRI from Poly Haven (`Resources/HDRIs/`).
+- Screenshots show the [Amazon Lumberyard Bistro](https://developer.nvidia.com/orca/amazon-lumberyard-bistro) from NVIDIA's ORCA library (CC BY 4.0). The model itself isn't in the repository.
 - The Inter font (SIL Open Font License, `Resources/Fonts/Inter-LICENSE.txt`).
 - Dear ImGui, meshoptimizer, Jolt Physics, stb, Vulkan Memory Allocator, GLFW, GLM, Assimp, and spdlog are used by the renderer or build.
 

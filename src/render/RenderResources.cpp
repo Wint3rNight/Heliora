@@ -89,15 +89,6 @@ void RenderResources::unregisterImage(VkImage image) {
   images.erase(image);
 }
 
-bool RenderResources::hasImage(VkImage image) const {
-  return images.find(image) != images.end();
-}
-
-const RenderImageState *RenderResources::findImage(VkImage image) const {
-  auto it = images.find(image);
-  return it == images.end() ? nullptr : &it->second;
-}
-
 void RenderResources::noteLayout(VkImage image, VkImageLayout layout,
                                  VkPipelineStageFlags stage,
                                  VkAccessFlags access) {
@@ -160,10 +151,3 @@ void RenderResources::transition(
   state.lastAccess = dstAccess;
 }
 
-std::vector<RenderImageState> RenderResources::snapshot() const {
-  std::vector<RenderImageState> result;
-  result.reserve(images.size());
-  for (const auto &entry : images)
-    result.push_back(entry.second);
-  return result;
-}

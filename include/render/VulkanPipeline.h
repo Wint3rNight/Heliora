@@ -48,9 +48,15 @@ public:
   VkPipelineLayout getDeferredLayout() const { return deferredPipelineLayout; }
   VkPipeline getSecondPipeline() const { return secondPipeline; }
   VkPipelineLayout getSecondLayout() const { return secondPipelineLayout; }
-  VkPipeline getShadowPipeline() const { return shadowPipeline; }
+  // Shadow casters: cutouts (leaves, railings) test their texture's alpha,
+  // solid ones write depth with no fragment shader.
+  VkPipeline getShadowPipeline(bool cutout) const {
+    return cutout ? shadowPipeline : shadowSolidPipeline;
+  }
   // The same layout, for instanced groups (a transform per instance).
-  VkPipeline getShadowInstancedPipeline() const { return shadowInstancedPipeline; }
+  VkPipeline getShadowInstancedPipeline(bool cutout) const {
+    return cutout ? shadowInstancedPipeline : shadowInstancedSolidPipeline;
+  }
   VkPipelineLayout getShadowLayout() const { return shadowPipelineLayout; }
 
 private:
@@ -71,7 +77,9 @@ private:
   VkPipeline secondPipeline = VK_NULL_HANDLE;
   VkPipelineLayout secondPipelineLayout = VK_NULL_HANDLE;
   VkPipeline shadowPipeline = VK_NULL_HANDLE;
+  VkPipeline shadowSolidPipeline = VK_NULL_HANDLE;
   VkPipeline shadowInstancedPipeline = VK_NULL_HANDLE;
+  VkPipeline shadowInstancedSolidPipeline = VK_NULL_HANDLE;
   VkPipelineLayout shadowPipelineLayout = VK_NULL_HANDLE;
 
   VkShaderModule createShaderModule(VkDevice device,

@@ -167,7 +167,6 @@ struct DebugUiContext {
   bool &gpuDrivenEnabled;
   bool &hzbCullingEnabled;
   int &gpuDrivenMinCandidates;
-  bool &threadedGBufferEnabled;
   bool &autoExposureEnabled;
 
   // Scene picker: display names of discovered .scene files and the active
@@ -181,7 +180,6 @@ struct DebugUiContext {
   uint32_t gpuDrivenCandidateCount = 0;
   uint32_t gpuDrivenMeshCount = 0;
   bool gpuDrivenLastFrameUsed = false;
-  uint32_t threadedGBufferWorkers = 0;
   VkPresentModeKHR activePresentMode = VK_PRESENT_MODE_FIFO_KHR;
 
   std::function<void()> onProjectionChanged;
@@ -349,6 +347,8 @@ public:
   // Where the panel layout is saved, in ImGui's own format. Set before the
   // first frame, which is when ImGui reads it.
   void setLayoutFile(std::string path);
+  // Uses the saved layout, but never writes to it. Before the first frame.
+  void keepLayoutFile();
   // The space the docked panels left for the scene last frame, in window
   // pixels, or nothing with the UI hidden (then the scene has the window).
   std::optional<SceneViewport> layoutSceneArea() const { return centralArea; }
@@ -555,6 +555,7 @@ private:
   std::filesystem::path importChoice;
 
   bool visible = true;
+  bool hiddenFrameDone = false;
 
   std::vector<VkFramebuffer> framebuffers;
   float frameTimeGraphData[128] = {};

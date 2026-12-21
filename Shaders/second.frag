@@ -34,7 +34,7 @@ layout(set = 0, binding = 0) uniform SceneUniformBuffer {
     int debugMode;
     vec4 qualityToggles;
     vec4 qualityToggles2;
-    mat4 prevViewProj;     // JITTERED prev VP — multiply world pos to get prev jittered NDC
+    mat4 prevViewProj;     // last frame's VP without jitter; add taaParams.xy to its NDC
     vec4 taaParams;        // (jitter.x, jitter.y, taaEnable, historyValid) in NDC units
     vec4 viewportSize;     // (w, h, 1/w, 1/h)
     vec4 visualToggles;    // x=edge AA, y=alpha dither, z=shadow softness, w=contact
@@ -77,10 +77,12 @@ vec3 agx(vec3 col) {
     // Input transform (inset) — narrows the gamut before the log/sigmoid so
     // out-of-gamut bright pixels (sky disc, light filaments) don't blow into
     // pure white / pure primary. Matrix from Sobotka / Eary canonical AgX.
+    // GLSL fills a mat3 column by column, so each line here is a column.
+    // Every row adds up to 1, which keeps greys grey.
     const mat3 agxInsetMatrix = mat3(
-        0.842479062253094,  0.0784335999999992, 0.0792237451477643,
-        0.0423282422610123, 0.878468636469772,  0.0791661274605434,
-        0.0423756549057051, 0.0784336,          0.879142973793104
+        0.842479062253094,  0.0423282422610123, 0.0423756549057051,
+        0.0784335999999992, 0.878468636469772,  0.0784336,
+        0.0792237451477643, 0.0791661274605434, 0.879142973793104
     );
     const float minEV = -12.47393;
     const float maxEV =   4.026069;
@@ -204,11 +206,9 @@ vec3 yCoCgToRgb(vec3 c) {
     return vec3(Y + Co - Cg, Y + Cg, Y - Co - Cg);
 }
 
-// Reconstruct un-jittered view-space position from rasterized depth +
-// JITTERED NDC. scene.invProj is the inverse of the JITTERED projection,
-// so feeding the rasterized NDC (which is jittered) yields the original
-// un-jittered surface point. No subtraction of taaParams.xy needed —
-// that was the second-half of the blur bug.
+// World position from a depth-buffer sample. The depth was drawn with this
+// frame's jitter and scene.invProj undoes it, so this is where the surface
+// really is, and the jitter must not be subtracted a second time.
 vec3 reconstructWorldPos(vec2 uv, float depth) {
     vec4 clip = vec4(uv * 2.0 - 1.0, depth, 1.0);
     vec4 viewPos = scene.invProj * clip;
@@ -300,7 +300,9 @@ void main() {
             outSwap    = vec4(finalEncode(current, enableBloom), 1.0);
             return;
         }
-        vec2 prevNDC = prevClip.xy / prevClip.w;
+        // This frame's jitter goes back in, because uv has it too: with a
+        // still camera prevUV is exactly uv, and the picture stands still.
+        vec2 prevNDC = prevClip.xy / prevClip.w + scene.taaParams.xy;
         prevUV = prevNDC * 0.5 + 0.5;
     }
 

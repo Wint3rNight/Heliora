@@ -111,7 +111,9 @@ void RenderPassManager::createLitRenderPass(VkDevice device,
   depthAtt.format         = depthFormat;
   depthAtt.samples        = VK_SAMPLE_COUNT_1_BIT;
   depthAtt.loadOp         = VK_ATTACHMENT_LOAD_OP_LOAD;
-  depthAtt.storeOp        = VK_ATTACHMENT_STORE_OP_STORE;
+  // This pass only reads the depth. NONE keeps what's there; STORE counts
+  // as a write, and the passes after this one would have to wait for it.
+  depthAtt.storeOp        = VK_ATTACHMENT_STORE_OP_NONE;
   depthAtt.stencilLoadOp  = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
   depthAtt.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
   depthAtt.initialLayout  = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;

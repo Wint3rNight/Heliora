@@ -235,13 +235,9 @@ vec3 computeSSGI(vec2 uv, vec3 worldPos, vec3 worldN, float viewZ) {
     return bounce / totalW * scene.shadowParams.y * confidence;
 }
 
-// Reconstruct world position from a depth-buffer sample. Same as
-// second.frag's helper — scene.invProj is the JITTERED inverse, but
-// SSGI runs OUTSIDE the TAA jitter loop (no jitter applied here), so
-// for SSGI we want the un-jittered projection. Since we're reading the
-// G-buffer depth (which was rendered with the same jittered projection
-// as TAA), the reconstructed pos matches what TAA already uses for
-// reprojection — same convention, no off-by-jitter bug.
+// World position from a depth-buffer sample, the same as second.frag's.
+// The depth was drawn with this frame's jitter and invProj undoes it, so
+// this is where the surface really is.
 vec3 reconstructWorldPos(vec2 uv, float depth) {
     vec4 clip = vec4(uv * 2.0 - 1.0, depth, 1.0);
     vec4 vp = scene.invProj * clip;
@@ -293,7 +289,7 @@ void main() {
     if (historyValid) {
         vec4 prevClip = scene.prevViewProj * vec4(worldPos, 1.0);
         if (abs(prevClip.w) > 1e-6) {
-            vec2 prevNDC = prevClip.xy / prevClip.w;
+            vec2 prevNDC = prevClip.xy / prevClip.w + scene.taaParams.xy;
             vec2 prevUV  = prevNDC * 0.5 + 0.5;
 
             // Off-screen reject.

@@ -3262,12 +3262,10 @@ void VulkanRenderer::applyTaaJitter() {
   VkExtent2D ext = sceneExtent;
   glm::vec2 jitterNDC = glm::vec2(jitterPx.x * 2.0f / float(ext.width),
                                   jitterPx.y * 2.0f / float(ext.height));
-  // prevViewProj must hold the *jittered* VP of the prev frame so that
-  // multiplying a world position by it yields the prev frame's *jittered*
-  // NDC — the location at which that surface point was actually rasterized
-  // in the history image. Sampling history at the un-jittered prev NDC was
-  // off by half a pixel each frame, which bilinear-blurred the image over
-  // many frames (a textbook TAA blur bug).
+  // Last frame's matrix without its jitter. The shaders add this frame's
+  // jitter back after reprojecting, so a still surface reads the history at
+  // its own pixel. Jitter left in only one of the two blurs the picture,
+  // and each frame's own jitter in both makes it shake.
   sceneUbo.prevViewProj = taaPrevViewProj;
   // Reset projection to the un-jittered baseline BEFORE applying this
   // frame's Halton offset. The previous implementation mutated
@@ -3290,9 +3288,7 @@ void VulkanRenderer::applyTaaJitter() {
   }
   // invProj must invert whichever projection was just installed.
   sceneUbo.invProj = glm::inverse(sceneUbo.projection);
-  // Save THIS frame's jittered VP for next frame's reprojection. Must come
-  // AFTER the jitter mutation above.
-  taaPrevViewProj = sceneUbo.projection * sceneUbo.view;
+  taaPrevViewProj = taaBaseProjection * sceneUbo.view;
   sceneUbo.taaParams = glm::vec4(taaEnable ? jitterNDC.x : 0.0f,
                                  taaEnable ? jitterNDC.y : 0.0f,
                                  taaEnable ? 1.0f : 0.0f,

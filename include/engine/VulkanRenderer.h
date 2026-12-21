@@ -1094,7 +1094,10 @@ private:
   bool imguiEnablePointLights = false;
   bool imguiEnableSpotLights = true;
   bool imguiEnableIblAmbient = true;
-  bool imguiEnableSsgiBounce = true;
+  // Off: it only reaches 18 pixels and skips every corner, so it adds nothing
+  // you can see, and it costs almost 3 ms in the Bistro. The Render tab turns
+  // it on.
+  bool imguiEnableSsgiBounce = false;
   bool imguiEnableBloom = true;
   float imguiBloomThreshold = 0.8f;
   float imguiBloomIntensity = 0.12f;
@@ -1132,9 +1135,8 @@ private:
   // applying the per-frame Halton jitter, so the jitter doesn't accumulate
   // across frames into a random-walk drift of the projection matrix.
   glm::mat4 taaBaseProjection = glm::mat4(1.0f);
-  // Jittered VP of the previous frame. Used by the TAA shader to
-  // reproject each pixel's world position to where it landed in last
-  // frame's image (which was rendered with last frame's jitter).
+  // The previous frame's projection*view, without jitter. TAA and SSGI use
+  // it to find where each pixel's surface was in last frame's picture.
   glm::mat4 taaPrevViewProj = glm::mat4(1.0f);
   bool taaHistoryValid = false;            // dropped on swapchain recreate / first frame
   glm::vec3 taaLastCameraPos = glm::vec3(0.0f);

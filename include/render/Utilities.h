@@ -248,13 +248,12 @@ struct SceneUniformBuffer {
   //     reflect baked daylight off every glossy surface).
   alignas(16) glm::vec4 qualityToggles2 = glm::vec4(1.0f, 0.55f, 0.60f, 1.0f);
   // TAA state. Populated by VulkanRenderer each frame.
-  //   prevViewProj: previous frame's jittered projection*view. Reprojection
-  //     samples history where the surface actually landed in the previous
-  //     jittered frame.
+  //   prevViewProj: previous frame's projection*view without jitter. The
+  //     shaders add taaParams.xy to what it gives, so with a still camera
+  //     every pixel reads the history at its own place.
   //   taaParams.xy: current frame's sub-pixel jitter in clip-space NDC units
   //     (i.e. already divided by viewport*2). The CPU bakes this into the
-  //     projection; second.frag reconstructs with the matching inverse
-  //     projection, so it does not subtract jitter manually.
+  //     projection, and invProj undoes it when a position is rebuilt.
   //   taaParams.z:  taaEnable (0 = passthrough, 1 = TAA on).
   //   taaParams.w:  historyValid (0 on first frame / after resize / on debug
   //     mode change).

@@ -234,6 +234,12 @@ static VkShaderModule loadSpv(VkDevice device, const std::string &relPath) {
     throw std::runtime_error("Failed to create shader module: " + found);
   return mod;
 }
+// The maps made from a sky are kept under its image's index, so every sky
+// lights its scenes with its own light.
+static std::string skyMapKey(const char *map, int skyImageIndex) {
+  return map + std::to_string(skyImageIndex);
+}
+
 } // namespace
 
 // ---------------------------------------------------------------------------
@@ -460,7 +466,7 @@ int TextureManager::loadSkybox(const std::string &filename,
 
 int TextureManager::createIrradianceMap(int skyboxImageIndex,
                                         const VulkanDevice &device) {
-  constexpr const char *cacheKey = "__irradiance_map__";
+  const std::string cacheKey = skyMapKey("__irradiance_map__", skyboxImageIndex);
   auto it = textureMap.find(cacheKey);
   if (it != textureMap.end())
     return it->second;
@@ -469,7 +475,7 @@ int TextureManager::createIrradianceMap(int skyboxImageIndex,
 
 int TextureManager::createPrefilteredEnvMap(int skyboxImageIndex,
                                             const VulkanDevice &device) {
-  constexpr const char *cacheKey = "__prefiltered_env__";
+  const std::string cacheKey = skyMapKey("__prefiltered_env__", skyboxImageIndex);
   auto it = textureMap.find(cacheKey);
   if (it != textureMap.end())
     return it->second;
@@ -675,7 +681,7 @@ int TextureManager::dispatchIrradianceCompute(int srcImageIndex,
   const VkQueue computeQueue = device.getComputeQueue();
   const VkCommandPool computeCommandPool = device.getComputeCommandPool();
   constexpr uint32_t OUT_SIZE = 32;
-  constexpr const char *cacheKey = "__irradiance_map__";
+  const std::string cacheKey = skyMapKey("__irradiance_map__", srcImageIndex);
   const RenderQueueSharingInfo sharing =
       renderGraphicsComputeSharing(device.getQueueFamilies());
 
@@ -798,7 +804,7 @@ int TextureManager::dispatchPrefilterCompute(int srcImageIndex,
   VkDevice dev = device.getLogicalDevice();
   const VkQueue computeQueue = device.getComputeQueue();
   const VkCommandPool computeCommandPool = device.getComputeCommandPool();
-  constexpr const char *cacheKey = "__prefiltered_env__";
+  const std::string cacheKey = skyMapKey("__prefiltered_env__", srcImageIndex);
   constexpr uint32_t BASE_SIZE = 128;
   const uint32_t nMips = static_cast<uint32_t>(IBL_PREFILTER_MIPS);
   const RenderQueueSharingInfo sharing =

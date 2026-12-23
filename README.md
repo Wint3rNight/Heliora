@@ -1,6 +1,6 @@
-# Vulkan Renderer
+# Heliora
 
-A modular Vulkan renderer focused on the rendering architecture itself: deferred shading, PBR, image-based lighting, cascaded shadows, post-processing, runtime profiling, frustum culling, LODs, instancing, and VMA-backed resource management. Not a game engine — a renderer-first project with a demo scene large enough to make those decisions matter.
+A small 3D game engine in C++20 and Vulkan 1.3, written to learn how engines work. It has a deferred PBR renderer that culls big scenes on the GPU, Jolt physics, walls that break and carry their weight, an animated third-person character, positional sound, and an editor inside the engine. It's a playground for engine systems, not a finished product: there's no scripting and no AI for characters yet.
 
 ## What It Renders
 
@@ -8,7 +8,7 @@ A modular Vulkan renderer focused on the rendering architecture itself: deferred
 
 *The Bistro before and after a reflection fix. The shader had been reading the BRDF lookup table upside down, and a minimum roughness had been hiding it. With both gone, the iron post catches the light, and at night the café window mirrors a street lamp.*
 
-Scenes are data-driven: `.scene` files in `Resources/Scenes/` declare the environment HDRI, camera, model placement, instanced rings, and per-object animation (spin / orbit / bob), and can be switched at runtime from the ImGui panel without restarting. The game opens whichever scene was open last (kept in `Resources/.last_scene`, not in git); a scene path or index on the command line overrides it. The default scene is a physics sandbox (Jolt rigid bodies) built from shapes generated in code (boxes, spheres, capsules, a ground plane), with no model files. `01_climb.scene` is a rage-game climb for the character: a heap of floating junk about 53 m up to a gold platform, in five zones with two or three ways through each, crossing back and forth over each other so a fall lands on whatever is below. Every jump on the routes was run in the physics with the character's `rage` tuning, and most from the second zone up only work pressed in the last 0.4 m before the edge. `02_yard.scene` is for breaking things: a concrete wall, a wooden fence (breakable boards), a hut whose roof rests on its walls, a tower of three blocks, a bridge on two pillars, and crates. `03_bistro.scene` and `04_bistro_night.scene` are the renderer's test scenes: the Amazon Lumberyard Bistro (NVIDIA ORCA, CC BY 4.0), a Paris street corner with a café, walkable, by day and at night with moonlight, fog and four street lamps (`[light]`: up to four point lights, the first with a shadow). The model is too big for git: `next.md` and `Resources/Models/CREDITS.md` say where to get it, and `tools/dds_to_png.py` turns its DDS textures into PNGs the engine reads. Scenes can have generated ground (`[terrain]`: rolling hills rising to ridges, pads and tracks, drawn in 64 m tiles that blend four scanned layers by height, and given to Jolt as one height field), pines scattered on it (`[forest]`), and plants in patches (`[foliage]`, any Megascans plant folder, every variant, drawn instanced near the camera with their own LODs and shadows). A breakable box can wear scanned textures (`texture =` a folder of maps, Megascans' or Poly Haven's, at the size its scan covers; the broken pieces wear it too), and Megascans scans load straight from their folders (`path = Resources/Models/Megascans/<asset>`, `#B` for another variant). `on_ground = true` stands a model on the generated ground. A scene can also set its fog's `color`, a `sky_brightness` (a moonlit sky is photographed as bright as day) and a `draw_distance`, and its `environment` HDRI now really switches the sky and its lighting. Two stress scenes drop 1,000 and 5,000 boxes to measure physics and draw cost. A fly camera and the ImGui overlay handle runtime tuning.
+Scenes are data-driven: `.scene` files in `Resources/Scenes/` declare the environment HDRI, camera, model placement, instanced rings, and per-object animation (spin / orbit / bob), and can be switched at runtime from the ImGui panel without restarting. The game opens whichever scene was open last (kept in `Resources/.last_scene`, not in git); a scene path or index on the command line overrides it. The default scene is a physics sandbox (Jolt rigid bodies) built from shapes generated in code (boxes, spheres, capsules, a ground plane), with no model files. `01_climb.scene` is a rage-game climb for the character: a heap of floating junk about 53 m up to a gold platform, in five zones with two or three ways through each, crossing back and forth over each other so a fall lands on whatever is below. Every jump on the routes was run in the physics with the character's `rage` tuning, and most from the second zone up only work pressed in the last 0.4 m before the edge. `02_yard.scene` is for breaking things: a concrete wall, a wooden fence (breakable boards), a hut whose roof rests on its walls, a tower of three blocks, a bridge on two pillars, and crates. `03_bistro.scene` and `04_bistro_night.scene` are the renderer's test scenes: the Amazon Lumberyard Bistro (NVIDIA ORCA, CC BY 4.0), a Paris street corner with a café, walkable, by day and at night with moonlight, fog and four street lamps (`[light]`: up to four point lights, the first with a shadow). The model is too big for git: `next.md` and `Resources/Models/CREDITS.md` say where to get it, and `tools/dds_to_png.py` turns its DDS textures into PNGs the engine reads. Scenes can have generated ground (`[terrain]`: rolling hills rising to ridges, pads and tracks, drawn in 64 m tiles that blend four scanned layers by height, and given to Jolt as one height field), pines scattered on it (`[forest]`), and plants in patches (`[foliage]`, any Megascans plant folder, every variant, drawn instanced near the camera with their own LODs and shadows). A breakable box can wear scanned textures (`texture =` a folder of maps, Megascans' or Poly Haven's, at the size its scan covers; the broken pieces wear it too), and Megascans scans load straight from their folders (`path = Resources/Models/Megascans/<asset>`, `#B` for another variant). `on_ground = true` stands a model on the generated ground. A scene can also set its fog's `color`, a `sky_brightness` (a moonlit sky is photographed as bright as day) and a `draw_distance`, and its `environment` HDRI sets both the sky and the light it gives. Two stress scenes drop 1,000 and 5,000 boxes to measure physics and draw cost. A fly camera and the ImGui overlay handle runtime tuning.
 
 At a high level, one frame looks like this:
 
@@ -45,7 +45,7 @@ flowchart TD
         end
 
         subgraph SUB4 ["Submit 4 · graphics queue"]
-            SSGI["SSGI half-res one-bounce\n(temporal history)"] --> LIT["Deferred lit: Cook-Torrance PBR\n+ IBL + shadows + SSAO + SSGI\n+ height fog + sky"]
+            SSGI["SSGI half-res one-bounce\n(temporal history, off by default)"] --> LIT["Deferred lit: Cook-Torrance PBR\n+ IBL + shadows + SSAO + SSGI\n+ height fog + sky"]
             LIT --> TRANS["Forward transparent\n(sorted back-to-front)"]
             TRANS --> BLOOM["Bloom pyramid + histogram\nauto-exposure (compute)"]
             BLOOM --> SSR["SSR composite (subpass 0)"]
@@ -83,7 +83,7 @@ Cross-submit edges are timeline-semaphore waits: the async-compute SSAO submit d
 - Cascaded shadow maps for directional light shadows.
 - Omnidirectional point light shadows through a depth cubemap.
 - Screen-space ambient occlusion, computed async on a dedicated compute queue.
-- Screen-space one-bounce global illumination (SSGI) with temporal history.
+- Screen-space one-bounce global illumination (SSGI) with temporal history. Off by default: its reach is too short to show in the Bistro, and it costs almost 3 ms.
 - Screen-space reflections in a separate composite pass.
 - Compute bloom pyramid (downsample/upsample) with histogram-based auto-exposure.
 - Temporal anti-aliasing: jittered projection, YCoCg neighborhood clamp, Catmull-Rom history resampling.
@@ -152,7 +152,7 @@ The renderer is built around a deferred pipeline:
 
 3. SSAO and SSGI passes
 
-   SSAO runs as a compute dispatch on the dedicated compute queue, so it can overlap the graphics work. SSGI gathers a one-bounce diffuse fill at half resolution with a temporal history ring.
+   SSAO runs as a compute dispatch on the dedicated compute queue, so it can overlap the graphics work. SSGI, when it's on, gathers a one-bounce diffuse fill at half resolution with a temporal history ring.
 
 4. Lit pass
 
@@ -182,6 +182,7 @@ This project is not only about getting pixels on screen. A lot of the work is ab
 - Frustum culling: models and submeshes are skipped before draw submission when their bounding sphere is outside the camera frustum.
 - Dynamic LODs: each mesh gets simplified index buffers at load time using meshoptimizer, and LOD is selected by camera distance.
 - Instancing: repeated meshes in a scene's `[ring]` use an instance buffer and `VK_VERTEX_INPUT_RATE_INSTANCE`.
+- GPU-driven G-buffer: from 256 meshes up, a compute shader culls them against the view and last frame's depth pyramid and writes the draw commands itself. Below that the CPU does it, because it's just as fast. With 5,000 boxes it saves 0.7 ms a frame.
 - Bindless materials: the G-buffer path binds the scene set and the bindless texture set once per pipeline, with no per-material rebinds.
 - Shadow passes render LOD0, since reduced LODs can drop thin shadow casters.
 - Timestamp profiling: GPU timestamps measure shadow, point shadow, G-buffer, and deferred/composition costs separately.
@@ -189,7 +190,32 @@ This project is not only about getting pixels on screen. A lot of the work is ab
 
 ## Benchmark Snapshot
 
-The renderer logs per-pass GPU timings live and prints a benchmark report on shutdown. This snapshot was taken on the Crytek Sponza scene, the renderer's test scene until it was removed on 2026-11-01 to make room for the game's own assets. Measured at 1920x1080 on an RTX 3050 mobile (4 GiB), **Release build**, steady state over 2,500+ frames.
+The renderer logs per-pass GPU timings live and prints a benchmark report on shutdown. These are from the Amazon Lumberyard Bistro at 1920x1080 on an RTX 3050 mobile (4 GB), **Release build**, `balanced` power profile, 2026-12-22.
+
+| Metric | By day | At night |
+| --- | ---: | ---: |
+| Average frame time | 9.5 ms | 12.5 ms |
+| Average FPS | 105 | 80 |
+
+By day that's 2.8 M triangles in the scene, about 1.56 M drawn after culling and LODs, and 2.9 GiB of VRAM. The night scene adds fog and four street lamps, one with a shadow.
+
+GPU pass timing, by day:
+
+| Pass | Time |
+| --- | ---: |
+| Cascaded shadow maps | 4.0 ms |
+| G-buffer | 2.4 ms |
+| Deferred lit | 1.1 ms |
+| SSR / TAA / tonemap composite | 0.9 ms |
+| Bloom pyramid | 0.7 ms |
+| Auto-exposure | 0.1 ms |
+| SSAO (its own queue, overlaps the shadows) | 1.6 ms |
+
+Shadows cost the most, because the street is drawn again into four cascades, always at full detail.
+
+### The old Sponza numbers
+
+Crytek Sponza was the test scene until 2026-11-01. Same machine and resolution, Release build, over 2,500+ frames.
 
 | Metric | Value |
 | --- | ---: |
@@ -213,9 +239,9 @@ GPU pass timing (same run):
 | SSR / TAA / tonemap composite | 0.54 ms |
 | ImGui | 0.06 ms |
 
-The shadow number above is too low: until a fix on 2026-11-01, the three near cascades never held any geometry (their depth range sat behind the light), so the shadow pass mostly drew nothing and every shadow came from the coarsest cascade. With the fix the cascaded shadow pass took about 2.2 ms in Sponza. A new snapshot comes once the game has real models to measure.
+The shadow number above is too low: until a fix on 2026-11-01, the three near cascades never held any geometry (their depth range sat behind the light), so the shadow pass mostly drew nothing and every shadow came from the coarsest cascade. With the fix the cascaded shadow pass took about 2.2 ms in Sponza.
 
-Two things worth noting. The frame is dominated by the screen-space lighting passes (SSGI + deferred lit) rather than geometry submission — frustum culling and LOD selection keep the G-buffer pass cheap even with the scene fully in view. And a same-day Debug-with-validation run measured within ~1 ms of this Release run (well inside thermal run-to-run variance on a laptop GPU): the renderer is thoroughly GPU-bound, so CPU-side build flags barely move the frame time.
+Most of that frame was screen-space lighting (SSGI and the deferred lit pass), not geometry. A Debug build with validation on ran within about 1 ms of it, because the GPU was the limit, not the CPU.
 
 ## Controls
 
@@ -302,7 +328,7 @@ Run the tests (no GPU needed):
 ctest --test-dir build --output-on-failure
 ```
 
-The project currently assumes an X11 GLFW platform in `src/main.cpp`, so Linux/X11 is the path of least resistance right now. Other platforms should be possible, but they are not the focus of the current setup.
+The project currently assumes an X11 GLFW platform in `src/engine/main.cpp`, so Linux/X11 is the path of least resistance right now. Other platforms should be possible, but they are not the focus of the current setup.
 
 ## Recompiling Shaders
 
@@ -339,7 +365,7 @@ Working well:
 - Modular Vulkan renderer structure with per-pass modules
 - Deferred PBR scene rendering with a forward transparent pass
 - glTF model and material loading; scene files with runtime switching and animated nodes
-- IBL, CSM + point shadows, SSAO, SSGI, SSR, fog, bloom pyramid, auto-exposure
+- IBL, CSM + point shadows, SSAO, SSR, fog, bloom pyramid, auto-exposure, SSGI (off by default)
 - GPU particles (a compute shader moves up to 65,536 a frame) and additive light strips, drawn before bloom
 - TAA + AgX tonemapping, post edge AA, sharpening
 - Bindless material textures, GPU-driven culling (frustum + HZB occlusion) with indirect draws
